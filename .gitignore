@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+PS5助手.app/
+*.dmg
+elnino-dns
+elnino/certs/
+elnino/payloads-cache/
+*.log
