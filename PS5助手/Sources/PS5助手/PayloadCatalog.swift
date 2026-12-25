@@ -22,18 +22,18 @@ struct PayloadMeta: Codable {
 }
 
 enum PayloadCatalog {
-    /// 默认 payload 缓存清单（ElKerninoStuff kstuff → Payload Manager → ShadowMount+ → web-file-mgr → ftpsrv）。
+    /// 默认 payload 缓存清单（nexHEN（含 kstuff 加载）→ Payload Manager → ShadowMount+ → web-file-mgr → ftpsrv）。
     /// sha256 为发布资产哈希，下载与缓存校验都以此为准。
     static let defaults: [PayloadEntry] = [
         PayloadEntry(
-            id: "ElKerninoStuff",
-            filename: "ElKerninoStuff-v0.1.3-kstuff.elf",
-            version: "v0.1.3",
-            url: "https://github.com/Fenix46/kstuff-ng-14.23/releases/download/v0.1.3/kstuff.elf",
-            note: "14.xx kstuff（FPKG / FSELF，支持 14.42）",
-            repo: "Fenix46/kstuff-ng-14.23",
-            assetName: "kstuff.elf",
-            sha256: "c84ffeb09eb91c861d4a9ea523dd4c4c8237e04781242c1ec89237f33dd8b6b5"
+            id: "nexHEN",
+            filename: "nexHEN-PS5.elf",
+            version: "v1.50",
+            url: "https://github.com/ItsJokerZz/nexHEN/releases/download/v1.50/nexHEN-PS5.elf",
+            note: "HEN（Service/elfldr/FTP；优先加载 /data/nexHEN/assets/services/kstuff.elf）",
+            repo: "ItsJokerZz/nexHEN",
+            assetName: "nexHEN-PS5.elf",
+            sha256: "90696a2dbda2ba57f0bdc970d88da053cec2b0da5e3f30972ebf9c6ad87caf04"
         ),
         PayloadEntry(
             id: "Payload Manager",

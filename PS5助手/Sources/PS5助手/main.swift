@@ -34,7 +34,7 @@ func usage() {
           探测该 DNS 对索尼各服务的解析；加 --apply 自动归纳并更新本地规则
 
       elnino-dns payloads [--root <path>]
-          查看本地 payload 缓存清单（ElKerninoStuff / Payload Manager / ShadowMount+ / web-file-mgr / ftpsrv）
+          查看本地 payload 缓存清单（nexHEN / Payload Manager / ShadowMount+ / web-file-mgr / ftpsrv）
 
       elnino-dns fetch [--root <path>] [--force]
           下载默认 payload 到 <root>/payloads-cache/（SHA-256 校验，命中缓存也会校验）
@@ -369,7 +369,7 @@ print("""
   PS5 设置 → 网络 → 编辑连接 → 主 DNS: \(hostIP)（副 DNS 留空）
   然后打开「用户指南」即自动运行 elnino，无需手动输入网址
   链跑完后按手柄 R2，将按软件排序发送 payload（目标 \(R2Trigger.currentPS5IP()):9021）
-  Payload: https://\(hostIP)/payloads/（ElKerninoStuff / Payload Manager / ShadowMount+ / web-file-mgr / ftpsrv / 已导入 ELF）
+  Payload: https://\(hostIP)/payloads/（nexHEN / Payload Manager / ShadowMount+ / web-file-mgr / ftpsrv / 已导入 ELF）
 \(ruleSet.summary())
 ──────────────────────────────────────────────────────────────
 """)

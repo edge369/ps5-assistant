@@ -60,11 +60,13 @@ cd PS5助手
 
 | # | 名称 | 版本 | 来源 |
 |---|---|---|---|
-| 1 | ElKerninoStuff（kstuff） | v0.1.3 | [Fenix46/kstuff-ng-14.23](https://github.com/Fenix46/kstuff-ng-14.23) |
+| 1 | nexHEN | v1.50 | [ItsJokerZz/nexHEN](https://github.com/ItsJokerZz/nexHEN) |
 | 2 | PS5 Payload Manager | v0.6.6 | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) |
 | 3 | ShadowMount+ | 1.17beta13b | [drakmor/ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) |
 | 4 | web-file-mgr | v1.18 | [owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) |
 | 5 | ftpsrv | v0.23 | [ps5-payload-dev/ftpsrv](https://github.com/ps5-payload-dev/ftpsrv) |
+
+nexHEN 启动时会加载 kstuff 内核补丁：默认使用内置的 `kstuff-ng.elf`（公开版最高支持 13.60）；如果 PS5 上存在 `/data/nexHEN/assets/services/kstuff.elf`，会优先加载该自定义文件。对于 14.42 等较新固件，可把支持该固件的 kstuff（例如 [Fenix46/kstuff-ng-14.23](https://github.com/Fenix46/kstuff-ng-14.23) 的 `kstuff.elf`）通过 nexHEN 的 FTP（端口 2121）上传到上述路径，nexHEN 启动后即会使用它，无需再单独发送 kstuff。
 
 每个默认项都在代码中固定了 GitHub Release 直链与 SHA-256。缓存命中仍会校验哈希，不匹配自动重下；点「校验 / 更新」会先用 GitHub API 对比最新版本，有新版本时弹窗确认后才下载替换。
 
