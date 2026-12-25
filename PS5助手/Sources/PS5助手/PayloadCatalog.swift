@@ -22,29 +22,10 @@ struct PayloadMeta: Codable {
 }
 
 enum PayloadCatalog {
-    /// 默认 payload 缓存清单（ElKerninoStuff kstuff → CheatRunner → Payload Manager → ShadowMount+ → web-file-mgr → ftpsrv）。
+    /// 默认 payload 缓存清单与默认发送顺序（Payload Manager → ShadowMount+ → nanoDNS → web-file-mgr → ftpsrv → CheatRunner → ElKerninoStuff）。
+    /// 14.42 实测：kstuff 加载后新 payload 无法正常启动，故默认把 kstuff 放最后；ShadowMount+ 会先启动并等待 kstuff 就绪。
     /// sha256 为发布资产哈希，下载与缓存校验都以此为准。
     static let defaults: [PayloadEntry] = [
-        PayloadEntry(
-            id: "ElKerninoStuff",
-            filename: "ElKerninoStuff-v0.1.3-kstuff.elf",
-            version: "v0.1.3",
-            url: "https://github.com/Fenix46/kstuff-ng-14.23/releases/download/v0.1.3/kstuff.elf",
-            note: "14.xx kstuff（FPKG / FSELF，支持 14.42）",
-            repo: "Fenix46/kstuff-ng-14.23",
-            assetName: "kstuff.elf",
-            sha256: "c84ffeb09eb91c861d4a9ea523dd4c4c8237e04781242c1ec89237f33dd8b6b5"
-        ),
-        PayloadEntry(
-            id: "CheatRunner",
-            filename: "CheatRunner-v0.18.1.elf",
-            version: "v0.18.1",
-            url: "https://github.com/notmaj0r/CheatRunner/releases/download/v0.18.1/CheatRunner.elf",
-            note: "金手指 / 补丁训练器（网页 http://<PS5>:9999，码表在 /data/cheatrunner）",
-            repo: "notmaj0r/CheatRunner",
-            assetName: "CheatRunner.elf",
-            sha256: "80535260027983f09fc9d131e11e13591de61ef5eeea458825598263862d2ce8"
-        ),
         PayloadEntry(
             id: "Payload Manager",
             filename: "pldmgr_v0.6.6.elf",
@@ -60,10 +41,20 @@ enum PayloadCatalog {
             filename: "shadowmountplus.elf",
             version: "1.17beta13b",
             url: "https://github.com/drakmor/ShadowMountPlus/releases/download/1.17beta13b/shadowmountplus.elf",
-            note: "游戏镜像自动挂载（依赖 kstuff）",
+            note: "游戏镜像自动挂载（依赖 kstuff，会等待 kstuff 就绪）",
             repo: "drakmor/ShadowMountPlus",
             assetName: "shadowmountplus.elf",
             sha256: "ae28a25402ffa3d11edf0de835aab052d2514ac7b1a4b0a50c38ddb853b5986e"
+        ),
+        PayloadEntry(
+            id: "nanoDNS",
+            filename: "nanodns-v0.4a.elf",
+            version: "0.4a",
+            url: "https://github.com/drakmor/nanoDNS/releases/download/0.4a/nanodns.elf",
+            note: "DNS 代理（53 端口，配置 /data/nanodns/nanodns.ini）",
+            repo: "drakmor/nanoDNS",
+            assetName: "nanodns.elf",
+            sha256: "9accb9763d126fd012eb75d870791d6ed104036424d63cefd7bbc37713b1f464"
         ),
         PayloadEntry(
             id: "web-file-mgr",
@@ -84,6 +75,26 @@ enum PayloadCatalog {
             repo: "ps5-payload-dev/ftpsrv",
             assetName: "ftpsrv-ps5.elf",
             sha256: "93a20d6279e41af4a3d7c5d19edfa7954711a30e6dee921f7a33f3e447ef2ab9"
+        ),
+        PayloadEntry(
+            id: "CheatRunner",
+            filename: "CheatRunner-v0.18.1.elf",
+            version: "v0.18.1",
+            url: "https://github.com/notmaj0r/CheatRunner/releases/download/v0.18.1/CheatRunner.elf",
+            note: "金手指 / 补丁训练器（网页 http://<PS5>:9999，码表在 /data/cheatrunner）",
+            repo: "notmaj0r/CheatRunner",
+            assetName: "CheatRunner.elf",
+            sha256: "80535260027983f09fc9d131e11e13591de61ef5eeea458825598263862d2ce8"
+        ),
+        PayloadEntry(
+            id: "ElKerninoStuff",
+            filename: "ElKerninoStuff-v0.1.3-kstuff.elf",
+            version: "v0.1.3",
+            url: "https://github.com/Fenix46/kstuff-ng-14.23/releases/download/v0.1.3/kstuff.elf",
+            note: "14.xx kstuff（FPKG / FSELF，支持 14.42；默认最后发送）",
+            repo: "Fenix46/kstuff-ng-14.23",
+            assetName: "kstuff.elf",
+            sha256: "c84ffeb09eb91c861d4a9ea523dd4c4c8237e04781242c1ec89237f33dd8b6b5"
         )
     ]
 
@@ -100,7 +111,13 @@ enum PayloadCatalog {
         root.deletingLastPathComponent().appendingPathComponent("payload-meta.json")
     }
 
-    /// 默认排序文件（App 内 ↑↓ 调整顺序后写入）。
+    /// 排序文件，位于 elnino 根目录的上一级（与 payload-meta.json 同目录）。
+    /// serve 以 root 运行时默认的 Application Support 会解析到 /var/root，必须用 root 推导。
+    static func orderURL(root: URL) -> URL {
+        root.deletingLastPathComponent().appendingPathComponent("payload-order.json")
+    }
+
+    /// 默认排序文件（GUI 进程以当前用户运行）。
     static func defaultOrderURL() -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("PS5助手/payload-order.json")
@@ -114,11 +131,13 @@ enum PayloadCatalog {
             .sorted { $0.lastPathComponent.localizedCompare($1.lastPathComponent) == .orderedAscending }
     }
 
-    /// 按软件排序返回 ELF 列表；未在排序清单中的文件按文件名追加在后面。
-    static func orderedFiles(root: URL, orderURL: URL = defaultOrderURL()) -> [URL] {
+    /// 按软件排序返回 ELF 列表；无排序文件时按 defaults 顺序；未在排序清单中的文件按文件名追加在后面。
+    static func orderedFiles(root: URL, orderURL: URL? = nil) -> [URL] {
         let files = allFiles(root: root)
-        guard let data = try? Data(contentsOf: orderURL),
-              let order = try? JSONDecoder().decode([String].self, from: data) else { return files }
+        let orderFile = orderURL ?? PayloadCatalog.orderURL(root: root)
+        let saved: [String] = (try? Data(contentsOf: orderFile))
+            .flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+        let order = saved.isEmpty ? resolvedEntries(root: root).map(\.filename) : saved
         var byName: [String: URL] = [:]
         for f in files { byName[f.lastPathComponent] = f }
         var result: [URL] = []

@@ -280,6 +280,7 @@ final class Controller: ObservableObject {
             "cheatrunner": "CheatRunner",
             "pldmgr": "Payload Manager",
             "shadowmountplus": "ShadowMount+",
+            "nanodns": "nanoDNS",
             "web-file-mgr": "web-file-mgr",
             "ftpsrv": "ftpsrv"
         ]
@@ -294,8 +295,11 @@ final class Controller: ObservableObject {
                 byName[name] = PayloadItem(id: id, fileName: name, size: size)
             }
         }
-        let order = (try? Data(contentsOf: orderURL))
+        let savedOrder = (try? Data(contentsOf: orderURL))
             .flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+        let order = savedOrder.isEmpty
+            ? PayloadCatalog.resolvedEntries(root: rootDir).map(\.filename)
+            : savedOrder
         var ordered: [PayloadItem] = []
         for name in order {
             if let item = byName.removeValue(forKey: name) { ordered.append(item) }

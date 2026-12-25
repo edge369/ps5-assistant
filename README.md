@@ -60,14 +60,15 @@ cd PS5助手
 
 | # | 名称 | 版本 | 来源 |
 |---|---|---|---|
-| 1 | ElKerninoStuff（kstuff） | v0.1.3 | [Fenix46/kstuff-ng-14.23](https://github.com/Fenix46/kstuff-ng-14.23) |
-| 2 | CheatRunner | v0.18.1 | [notmaj0r/CheatRunner](https://github.com/notmaj0r/CheatRunner) |
-| 3 | PS5 Payload Manager | v0.6.6 | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) |
-| 4 | ShadowMount+ | 1.17beta13b | [drakmor/ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) |
-| 5 | web-file-mgr | v1.18 | [owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) |
-| 6 | ftpsrv | v0.23 | [ps5-payload-dev/ftpsrv](https://github.com/ps5-payload-dev/ftpsrv) |
+| 1 | PS5 Payload Manager | v0.6.6 | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) |
+| 2 | ShadowMount+ | 1.17beta13b | [drakmor/ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) |
+| 3 | nanoDNS（PS5 版） | 0.4a | [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) |
+| 4 | web-file-mgr | v1.18 | [owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) |
+| 5 | ftpsrv | v0.23 | [ps5-payload-dev/ftpsrv](https://github.com/ps5-payload-dev/ftpsrv) |
+| 6 | CheatRunner | v0.18.1 | [notmaj0r/CheatRunner](https://github.com/notmaj0r/CheatRunner) |
+| 7 | ElKerninoStuff（kstuff） | v0.1.3 | [Fenix46/kstuff-ng-14.23](https://github.com/Fenix46/kstuff-ng-14.23) |
 
-ElKerninoStuff 是社区延续的 kstuff-ng 分支，支持 14.00–14.42 固件，负责 FPKG / FSELF 内核补丁，因此直接排第一位；它不需要 nexHEN，发送后 ShadowMount+ 会自行等待 kstuff 就绪。CheatRunner 是网页版金手指 / 补丁训练器：发送后浏览器打开 `http://<PS5-IP>:9999`，码表放 `/data/cheatrunner/cheats`（`.mc4` / `.shn` / `.json`），补丁放 `/data/cheatrunner/patches`，可下载社区合集并设置开游戏自动应用。
+ElKerninoStuff 是社区延续的 kstuff-ng 分支，支持 14.00–14.42 固件，负责 FPKG / FSELF 内核补丁，不需要 nexHEN。**在 14.42 实测发现 kstuff 加载后后续新 payload 无法正常启动（先发它会连带后面全部失效甚至崩溃），因此默认排在最后发送**；ShadowMount+ 会先启动并自动等待 kstuff 就绪后再挂载。nanoDNS 是极简 DNS 代理（监听 53，配置文件 `/data/nanodns/nanodns.ini`，默认 `bind=127.0.0.1`，局域网访问需改为 `0.0.0.0`），选 PS5 版资产 `nanodns.elf`。CheatRunner 是网页版金手指 / 补丁训练器：发送后浏览器打开 `http://<PS5-IP>:9999`，码表放 `/data/cheatrunner/cheats`（`.mc4` / `.shn` / `.json`），补丁放 `/data/cheatrunner/patches`；注意其在 14.23/14.42 + elnino 链上存在无法绑定 9999 的兼容性问题（上游 issue #63），属已知现象。
 
 每个默认项都在代码中固定了 GitHub Release 直链与 SHA-256。缓存命中仍会校验哈希，不匹配自动重下；点「校验 / 更新」会先用 GitHub API 对比最新版本，有新版本时弹窗确认后才下载替换。
 
@@ -103,7 +104,8 @@ sudo elnino-dns serve --root ./elnino [--host <ip>]   # 启动 DNS + HTTPS 服�
 ## 常见问题
 
 - **PS5 打开用户指南提示「无法连接服务器」**：先确认 App 服务在运行、Mac IP 与 PS5 主 DNS 一致；若刚重新打包过 App，macOS 应用防火墙的放行记录会因二进制哈希变化而失效（App 会自动检测并重新放行，也可在 App 日志里确认 `✓ 已自动放行防火墙入站`）。
-- **kstuff 没生效**：确认 payload 顺序里 kstuff 排在最前，且固件版本被对应的 kstuff 分支支持。
+- **kstuff 没生效**：确认固件版本被对应的 kstuff 分支支持；若 kstuff 之后发送的 payload 都不监听端口（或发送后 PS5 崩溃），把 ElKerninoStuff 调到发送顺序最后再试。
+- **CheatRunner 打不开 `:9999`**：这是其与 14.x + elnino 链的兼容问题（上游 issue #63），与发送方式无关。
 - **Mac 端口被占用**：53/443 需要 root 且不能被其它 DNS/Web 服务占用。
 
 ## 免责声明

@@ -20,7 +20,7 @@ mkdir -p "$STAGE"
 swiftc -O -swift-version 5 \
   -target arm64-apple-macosx13.0 \
   -framework SwiftUI -framework AppKit -framework Foundation \
-  -o "$STAGE/PS5助手" "$SRC/App/main.swift" "$SRC/Sources/PS5助手/ControlServer.swift"
+  -o "$STAGE/PS5助手" "$SRC/App/main.swift" "$SRC/Sources/PS5助手/ControlServer.swift" "$SRC/Sources/PS5助手/PayloadCatalog.swift"
 
 echo "==> 3/6 生成图标"
 rm -rf "$ICONSET"

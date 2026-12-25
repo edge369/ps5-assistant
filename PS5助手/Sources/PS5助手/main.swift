@@ -34,7 +34,7 @@ func usage() {
           探测该 DNS 对索尼各服务的解析；加 --apply 自动归纳并更新本地规则
 
       elnino-dns payloads [--root <path>]
-          查看本地 payload 缓存清单（ElKerninoStuff / CheatRunner / Payload Manager / ShadowMount+ / web-file-mgr / ftpsrv）
+          查看本地 payload 缓存清单（ElKerninoStuff / CheatRunner / Payload Manager / ShadowMount+ / nanoDNS / web-file-mgr / ftpsrv）
 
       elnino-dns fetch [--root <path>] [--force]
           下载默认 payload 到 <root>/payloads-cache/（SHA-256 校验，命中缓存也会校验）
@@ -203,7 +203,7 @@ case "send":
     exit(0)
 
 case "send-all":
-    var ps5Host = R2Trigger.currentPS5IP()
+    var ps5Host = R2Trigger.currentPS5IP(root: resolvedRoot)
     var i = 0
     while i < args.count {
         if args[i] == "--ps5", let v = value(for: args[i], in: args, index: &i) { ps5Host = v }
@@ -216,7 +216,11 @@ case "send-all":
         exit(1)
     }
     for (index, file) in files.enumerated() {
-        if index > 0 { Thread.sleep(forTimeInterval: 0.35) }
+        if index > 0 {
+            let (delay, reason) = R2Trigger.delayAfterSending(files[index - 1].lastPathComponent)
+            print("⏱ 等待 \(Int(delay)) 秒（\(reason)）…")
+            Thread.sleep(forTimeInterval: delay)
+        }
         do {
             try PayloadCatalog.sendFile(root: resolvedRoot, filename: file.lastPathComponent, ps5Host: ps5Host)
         } catch {
@@ -368,8 +372,8 @@ print("""
 ──────────────────────────────────────────────────────────────
   PS5 设置 → 网络 → 编辑连接 → 主 DNS: \(hostIP)（副 DNS 留空）
   然后打开「用户指南」即自动运行 elnino，无需手动输入网址
-  链跑完后按手柄 R2，将按软件排序发送 payload（目标 \(R2Trigger.currentPS5IP()):9021）
-  Payload: https://\(hostIP)/payloads/（ElKerninoStuff / CheatRunner / Payload Manager / ShadowMount+ / web-file-mgr / ftpsrv / 已导入 ELF）
+  链跑完后按手柄 R2，将按软件排序发送 payload（目标 \(R2Trigger.currentPS5IP(root: rootURL)):9021）
+  Payload: https://\(hostIP)/payloads/（ElKerninoStuff / CheatRunner / Payload Manager / ShadowMount+ / nanoDNS / web-file-mgr / ftpsrv / 已导入 ELF）
 \(ruleSet.summary())
 ──────────────────────────────────────────────────────────────
 """)
