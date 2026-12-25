@@ -22,18 +22,28 @@ struct PayloadMeta: Codable {
 }
 
 enum PayloadCatalog {
-    /// 默认 payload 缓存清单（nexHEN（含 kstuff 加载）→ Payload Manager → ShadowMount+ → web-file-mgr → ftpsrv）。
+    /// 默认 payload 缓存清单（ElKerninoStuff kstuff → CheatRunner → Payload Manager → ShadowMount+ → web-file-mgr → ftpsrv）。
     /// sha256 为发布资产哈希，下载与缓存校验都以此为准。
     static let defaults: [PayloadEntry] = [
         PayloadEntry(
-            id: "nexHEN",
-            filename: "nexHEN-PS5.elf",
-            version: "v1.50",
-            url: "https://github.com/ItsJokerZz/nexHEN/releases/download/v1.50/nexHEN-PS5.elf",
-            note: "HEN（Service/elfldr/FTP；优先加载 /data/nexHEN/assets/services/kstuff.elf）",
-            repo: "ItsJokerZz/nexHEN",
-            assetName: "nexHEN-PS5.elf",
-            sha256: "90696a2dbda2ba57f0bdc970d88da053cec2b0da5e3f30972ebf9c6ad87caf04"
+            id: "ElKerninoStuff",
+            filename: "ElKerninoStuff-v0.1.3-kstuff.elf",
+            version: "v0.1.3",
+            url: "https://github.com/Fenix46/kstuff-ng-14.23/releases/download/v0.1.3/kstuff.elf",
+            note: "14.xx kstuff（FPKG / FSELF，支持 14.42）",
+            repo: "Fenix46/kstuff-ng-14.23",
+            assetName: "kstuff.elf",
+            sha256: "c84ffeb09eb91c861d4a9ea523dd4c4c8237e04781242c1ec89237f33dd8b6b5"
+        ),
+        PayloadEntry(
+            id: "CheatRunner",
+            filename: "CheatRunner-v0.18.1.elf",
+            version: "v0.18.1",
+            url: "https://github.com/notmaj0r/CheatRunner/releases/download/v0.18.1/CheatRunner.elf",
+            note: "金手指 / 补丁训练器（网页 http://<PS5>:9999，码表在 /data/cheatrunner）",
+            repo: "notmaj0r/CheatRunner",
+            assetName: "CheatRunner.elf",
+            sha256: "80535260027983f09fc9d131e11e13591de61ef5eeea458825598263862d2ce8"
         ),
         PayloadEntry(
             id: "Payload Manager",

@@ -276,7 +276,8 @@ final class Controller: ObservableObject {
     func refresh() {
         let fm = FileManager.default
         let map: [String: String] = [
-            "nexhen": "nexHEN",
+            "elkerninostuff": "ElKerninoStuff",
+            "cheatrunner": "CheatRunner",
             "pldmgr": "Payload Manager",
             "shadowmountplus": "ShadowMount+",
             "web-file-mgr": "web-file-mgr",
