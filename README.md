@@ -107,6 +107,11 @@ sudo elnino-dns serve --root ./elnino [--host <ip>]   # 启动 DNS + HTTPS 服�
 
 本项目仅用于个人学习、研究与在自有设备上的互操作性实验。使用前请自行确认所在地区法律法规与设备保修政策，因使用本工具造成的任何后果由使用者自行承担。
 
+## 许可证
+
+- `PS5助手/` 下的代码采用 [MIT](PS5助手/LICENSE) 许可证。
+- `elnino/` 为 [BreadJS/elnino](https://github.com/BreadJS/elnino) 的修改版，继续适用 GPLv3，见 [elnino/LICENSE](elnino/LICENSE)。
+
 ## 致谢
 
 - [BreadJS/elnino](https://github.com/BreadJS/elnino) — PS5 WebKit 越狱链
