@@ -39,24 +39,23 @@ enum R2Trigger {
             }
             let host = currentPS5IP(root: root)
             let files = PayloadCatalog.orderedFiles(root: root, orderURL: orderURL)
-            log("🎮 收到手柄 R2 触发 → 按软件顺序发送 \(files.count) 个 payload 到 \(host):9021")
+            log("🎮 收到手柄 R2 触发 → 按软件顺序发送 \(files.count) 个 payload 到 \(host)")
             guard !files.isEmpty else {
                 log("⚠ 没有可发送的 ELF，先校验更新或导入")
                 return
             }
             for (index, file) in files.enumerated() {
                 if index > 0 {
-                    // 上一个 payload 若为 kstuff / HEN 类，需要等内核补丁安装（或内置服务就绪并重启 elfldr）
-                    // 完成后再发下一个；实测 1 秒后紧接着发 pldmgr / ShadowMount+ 会导致 PS5 内核 panic 重启。
-                    let (delay, reason) = delayAfterSending(files[index - 1].lastPathComponent)
-                    log("⏱ 等待 \(Int(delay)) 秒（\(reason)）…")
+                    // 默认每个 payload 之间等待 10 秒：nexHEN 启动内置服务/重启 elfldr、kstuff 安装补丁等都需要时间。
+                    let delay = defaultInterval
+                    log("⏱ 等待 \(Int(delay)) 秒…")
                     Thread.sleep(forTimeInterval: delay)
                 }
                 let name = file.lastPathComponent
                 for attempt in 1...2 {
                     do {
-                        try PayloadCatalog.sendFile(root: root, filename: name,
-                                                    ps5Host: host, log: log)
+                        try PayloadCatalog.deliver(root: root, filename: name,
+                                                   ps5Host: host, log: log)
                         break
                     } catch {
                         if attempt == 1 {
@@ -72,15 +71,12 @@ enum R2Trigger {
         }
     }
 
-    /// 上一个 payload 发送后到下一个 payload 之间的等待时间与原因。
+    /// 相邻两个 payload 发送之间的默认间隔（秒）。
+    static let defaultInterval: TimeInterval = 10.0
+
+    /// 兼容旧调用：统一返回默认间隔。
     static func delayAfterSending(_ name: String) -> (TimeInterval, String) {
-        let lower = name.lowercased()
-        if lower.contains("kstuff") || lower.contains("elkernino") {
-            return (15.0, "等待 kstuff 安装 FPKG 补丁（约 15 秒，过早连发会崩溃）")
-        }
-        if lower.contains("hen") {
-            return (10.0, "等待 HEN 加载 kstuff 并重启 elfldr")
-        }
-        return (1.0, "等待 elfldr 就绪")
+        _ = name
+        return (defaultInterval, "等待上一个 payload 稳定（默认 10 秒）")
     }
 }

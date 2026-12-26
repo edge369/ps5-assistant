@@ -22,10 +22,41 @@ struct PayloadMeta: Codable {
 }
 
 enum PayloadCatalog {
-    /// 默认 payload 缓存清单与默认发送顺序（Payload Manager → ShadowMount+ → nanoDNS → web-file-mgr → ftpsrv → CheatRunner → ElKerninoStuff）。
-    /// 14.42 实测：kstuff 加载后新 payload 无法正常启动，故默认把 kstuff 放最后；ShadowMount+ 会先启动并等待 kstuff 就绪。
+    /// 默认 payload 缓存清单与默认发送顺序（nexHEN → web-file-mgr → ElKerninoStuff → Payload Manager → ShadowMount+ → nanoDNS → ftpsrv）。
+    /// nexHEN 启动后会提供 FTP(2121) 与 elfldr(9021)；ElKerninoStuff 不走 9021，而是通过 FTP 上传到
+    /// /data/nexHEN/assets/services/kstuff.elf，nexHEN 下次启动会优先加载该自定义 kstuff。
     /// sha256 为发布资产哈希，下载与缓存校验都以此为准。
     static let defaults: [PayloadEntry] = [
+        PayloadEntry(
+            id: "nexHEN",
+            filename: "nexHEN-PS5.elf",
+            version: "v1.50",
+            url: "https://github.com/ItsJokerZz/nexHEN/releases/download/v1.50/nexHEN-PS5.elf",
+            note: "HEN（Service / elfldr / FTP；优先加载 /data/nexHEN/assets/services/kstuff.elf）",
+            repo: "ItsJokerZz/nexHEN",
+            assetName: "nexHEN-PS5.elf",
+            sha256: "90696a2dbda2ba57f0bdc970d88da053cec2b0da5e3f30972ebf9c6ad87caf04"
+        ),
+        PayloadEntry(
+            id: "web-file-mgr",
+            filename: "web-file-mgr-v1.18.elf",
+            version: "v1.18",
+            url: "https://github.com/owendswang/ps5-web-file-manager/releases/download/v1.18/web-file-mgr-v1.18.elf",
+            note: "网页文件管理器（8888 端口）",
+            repo: "owendswang/ps5-web-file-manager",
+            assetName: "web-file-mgr-v1.18.elf",
+            sha256: "256cea35bffa7e3135561af3dab61e6aa258e91ecd6b6b41348e9a5f382cd9f8"
+        ),
+        PayloadEntry(
+            id: "ElKerninoStuff",
+            filename: "ElKerninoStuff-v0.1.3-kstuff.elf",
+            version: "v0.1.3",
+            url: "https://github.com/Fenix46/kstuff-ng-14.23/releases/download/v0.1.3/kstuff.elf",
+            note: "14.xx kstuff（经 FTP 上传到 /data/nexHEN/assets/services/kstuff.elf，nexHEN 优先加载）",
+            repo: "Fenix46/kstuff-ng-14.23",
+            assetName: "kstuff.elf",
+            sha256: "c84ffeb09eb91c861d4a9ea523dd4c4c8237e04781242c1ec89237f33dd8b6b5"
+        ),
         PayloadEntry(
             id: "Payload Manager",
             filename: "pldmgr_v0.6.6.elf",
@@ -57,16 +88,6 @@ enum PayloadCatalog {
             sha256: "9accb9763d126fd012eb75d870791d6ed104036424d63cefd7bbc37713b1f464"
         ),
         PayloadEntry(
-            id: "web-file-mgr",
-            filename: "web-file-mgr-v1.18.elf",
-            version: "v1.18",
-            url: "https://github.com/owendswang/ps5-web-file-manager/releases/download/v1.18/web-file-mgr-v1.18.elf",
-            note: "网页文件管理器",
-            repo: "owendswang/ps5-web-file-manager",
-            assetName: "web-file-mgr-v1.18.elf",
-            sha256: "256cea35bffa7e3135561af3dab61e6aa258e91ecd6b6b41348e9a5f382cd9f8"
-        ),
-        PayloadEntry(
             id: "ftpsrv",
             filename: "ftpsrv-ps5-v0.23.elf",
             version: "v0.23",
@@ -75,26 +96,6 @@ enum PayloadCatalog {
             repo: "ps5-payload-dev/ftpsrv",
             assetName: "ftpsrv-ps5.elf",
             sha256: "93a20d6279e41af4a3d7c5d19edfa7954711a30e6dee921f7a33f3e447ef2ab9"
-        ),
-        PayloadEntry(
-            id: "CheatRunner",
-            filename: "CheatRunner-v0.18.1.elf",
-            version: "v0.18.1",
-            url: "https://github.com/notmaj0r/CheatRunner/releases/download/v0.18.1/CheatRunner.elf",
-            note: "金手指 / 补丁训练器（网页 http://<PS5>:9999，码表在 /data/cheatrunner）",
-            repo: "notmaj0r/CheatRunner",
-            assetName: "CheatRunner.elf",
-            sha256: "80535260027983f09fc9d131e11e13591de61ef5eeea458825598263862d2ce8"
-        ),
-        PayloadEntry(
-            id: "ElKerninoStuff",
-            filename: "ElKerninoStuff-v0.1.3-kstuff.elf",
-            version: "v0.1.3",
-            url: "https://github.com/Fenix46/kstuff-ng-14.23/releases/download/v0.1.3/kstuff.elf",
-            note: "14.xx kstuff（FPKG / FSELF，支持 14.42；默认最后发送）",
-            repo: "Fenix46/kstuff-ng-14.23",
-            assetName: "kstuff.elf",
-            sha256: "c84ffeb09eb91c861d4a9ea523dd4c4c8237e04781242c1ec89237f33dd8b6b5"
         )
     ]
 
@@ -307,7 +308,7 @@ enum PayloadCatalog {
         } else {
             throw NSError(domain: "PayloadCatalog", code: -1, userInfo: [NSLocalizedDescriptionKey: "未知 payload: \(id)，可选: \(defaults.map(\.id).joined(separator: ", ")) 或导入的 .elf 文件名"])
         }
-        try sendFile(root: root, filename: filename, ps5Host: ps5Host, port: port, log: log)
+        try deliver(root: root, filename: filename, ps5Host: ps5Host, log: log)
     }
 
     static func sendFile(root: URL, filename: String, ps5Host: String, port: UInt16 = 9021,
@@ -352,6 +353,57 @@ enum PayloadCatalog {
             sent += n
         }
         log("已发送 \(filename) (\(formatSize(data.count))) -> \(ps5Host):\(port)")
+    }
+
+    /// 不经过 elfldr(9021)，而是通过 nexHEN 的 FTP(2121) 上传到 PS5 指定路径的 payload。
+    /// 例如 ElKerninoStuff 上传到 /data/nexHEN/assets/services/kstuff.elf，nexHEN 启动时会优先加载它。
+    static let ftpTargets: [String: String] = [
+        "ElKerninoStuff": "/data/nexHEN/assets/services/kstuff.elf"
+    ]
+
+    /// 若该缓存文件需要 FTP 上传，返回其远端路径；否则返回 nil（走 9021 elfldr）。
+    /// 兼容用户排序里写成 ID 的情况：调用方传入的是缓存文件名。
+    static func ftpRemotePath(root: URL, filename: String) -> String? {
+        if let entry = resolvedEntries(root: root).first(where: { $0.filename == filename }) {
+            return ftpTargets[entry.id]
+        }
+        return nil
+    }
+
+    /// 将缓存 ELF 通过 FTP 上传到 PS5（默认 nexHEN ftpsrv 端口 2121）。
+    static func ftpUpload(root: URL, filename: String, ps5Host: String, port: UInt16 = 2121,
+                          remotePath: String, log: (String) -> Void = { print($0) }) throws {
+        let file = localPath(root: root, filename: filename)
+        guard isValidELF(file) else {
+            throw NSError(domain: "PayloadCatalog", code: -2, userInfo: [NSLocalizedDescriptionKey: "缓存缺失或损坏: \(file.path)，先运行 fetch 或导入"])
+        }
+        let size = (try? Data(contentsOf: file).count) ?? 0
+        let url = "ftp://\(ps5Host):\(port)\(remotePath)"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+        process.arguments = ["-sS", "--connect-timeout", "5", "--max-time", "90", "-T", file.path, url]
+        let pipe = Pipe()
+        process.standardError = pipe
+        process.standardOutput = pipe
+        try process.run()
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let msg = String(data: output, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw NSError(domain: "FTP", code: Int(process.terminationStatus),
+                          userInfo: [NSLocalizedDescriptionKey: "FTP 上传失败（确认 nexHEN 的 FTP \(ps5Host):\(port) 已启动）: \(msg.isEmpty ? "curl exit \(process.terminationStatus)" : msg)"])
+        }
+        log("已通过 FTP 上传 \(filename) (\(formatSize(size))) -> \(ps5Host):\(port)\(remotePath)")
+    }
+
+    /// 按 payload 类型选择投递方式：需自定义 kstuff 的走 FTP，其余发送给 elfldr(9021)。
+    static func deliver(root: URL, filename: String, ps5Host: String,
+                        log: (String) -> Void = { print($0) }) throws {
+        if let remote = ftpRemotePath(root: root, filename: filename) {
+            try ftpUpload(root: root, filename: filename, ps5Host: ps5Host, remotePath: remote, log: log)
+        } else {
+            try sendFile(root: root, filename: filename, ps5Host: ps5Host, log: log)
+        }
     }
 
     // MARK: - 内部工具

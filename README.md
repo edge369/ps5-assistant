@@ -6,7 +6,7 @@
 
 - **DNS 劫持**：本地 DNS 服务（UDP/TCP 53）把 `manuals.playstation.net` 指向本机，PS5 打开「用户指南」即命中本地页面，无需手动输入网址。
 - **本地托管 elnino**：内置自签 HTTPS 服务（443），自动生成含 `manuals.playstation.net` SAN 的证书，托管 `elnino/` 下的越狱链页面。
-- **R2 触发 payload 注入**：页面加载 `r2-loader.js`，监听到手柄 R2（PS5 WebKit 映射为 `keydown F8`，`Gamepad.buttons[7]` 兜底）后 POST `/r2-trigger`，Mac 按配置顺序向 PS5 的 `elfldr`（端口 9021）发送缓存中的 payload。
+- **R2 触发 payload 注入**：页面加载 `r2-loader.js`，监听到手柄 R2（PS5 WebKit 映射为 `keydown F8`，`Gamepad.buttons[7]` 兜底）后 POST `/r2-trigger`，Mac 按配置顺序投递缓存中的 payload：一般 payload 发给 PS5 的 `elfldr`（端口 9021），ElKerninoStuff（kstuff）经 nexHEN 的 FTP（端口 2121）上传到 `/data/nexHEN/assets/services/kstuff.elf`，相邻间隔默认 10 秒。
 - **默认 payload 管理**：带 SHA-256 固定校验、「校验 / 更新」（查询 GitHub Releases 最新版本，有新版本时弹窗确认后下载替换），支持导入自定义 ELF 与拖拽式排序。
 - **规则探测与同步**：内置探针，可探测公共 DNS 对索尼各服务的解析行为，自动归纳为「重定向 / 阻断 / 放行」规则并热重载。
 - **原生 App 外壳**：Touch ID 授权启动/停止服务，App 生命周期内自动启停（父进程看门狗）；自动检查并修复 macOS 应用防火墙对 `elnino-dns` 的入站放行（二进制哈希变化时自动重新放行）。
@@ -52,23 +52,23 @@ cd PS5助手
 2. 在 App 的「PS5 设置」里确认 Mac 的局域网 IP（自动检测）与 PS5 的 IP；PS5 需与 Mac 在同一局域网。
 3. 在 PS5 进入 **设置 → 网络 → 设定互联网连接 → 编辑连接 → DNS 设置**，主 DNS 填 Mac 的局域网 IP（副 DNS 留空）。
 4. 打开 PS5 的「用户指南」——页面会自动加载并开始跑 elnino 越狱链，界面右侧日志实时显示进度。
-5. 越狱链跑完后，按手柄 **R2**（或在 App 里点某个 payload 的「发送」/「按当前顺序全部发送」），Mac 会按当前列表顺序向 PS5 `:9021` 发送 payload。
+5. 越狱链跑完后，按手柄 **R2**（或在 App 里点某个 payload 的「发送」/「按当前顺序全部发送」），Mac 会按当前列表顺序投递 payload（kstuff 自动走 FTP 上传）。
 
 > 首次运行或更换网络后，如果 PS5 提示「无法连接服务器」，多为 PS5 的 DNS 缓存未刷新：在 PS5 网络设置里重新断开再连接一次即可。
 
 ### 默认 payload（按发送顺序）
 
-| # | 名称 | 版本 | 来源 |
-|---|---|---|---|
-| 1 | PS5 Payload Manager | v0.6.6 | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) |
-| 2 | ShadowMount+ | 1.17beta13b | [drakmor/ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) |
-| 3 | nanoDNS（PS5 版） | 0.4a | [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) |
-| 4 | web-file-mgr | v1.18 | [owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) |
-| 5 | ftpsrv | v0.23 | [ps5-payload-dev/ftpsrv](https://github.com/ps5-payload-dev/ftpsrv) |
-| 6 | CheatRunner | v0.18.1 | [notmaj0r/CheatRunner](https://github.com/notmaj0r/CheatRunner) |
-| 7 | ElKerninoStuff（kstuff） | v0.1.3 | [Fenix46/kstuff-ng-14.23](https://github.com/Fenix46/kstuff-ng-14.23) |
+| # | 名称 | 版本 | 来源 | 投递方式 |
+|---|---|---|---|---|
+| 1 | nexHEN | v1.50 | [ItsJokerZz/nexHEN](https://github.com/ItsJokerZz/nexHEN) | elfldr :9021 |
+| 2 | web-file-mgr | v1.18 | [owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) | elfldr :9021 |
+| 3 | ElKerninoStuff（kstuff） | v0.1.3（Fenix46/kstuff-ng-14.23） | [Fenix46/kstuff-ng-14.23](https://github.com/Fenix46/kstuff-ng-14.23) | **FTP :2121 上传到 `/data/nexHEN/assets/services/kstuff.elf`** |
+| 4 | Payload Manager | v0.6.6 | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) | elfldr :9021 |
+| 5 | ShadowMount+ | 1.17beta13b | [drakmor/ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) | elfldr :9021 |
+| 6 | nanoDNS（PS5 版） | 0.4a | [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) | elfldr :9021 |
+| 7 | ftpsrv | v0.23 | [ps5-payload-dev/ftpsrv](https://github.com/ps5-payload-dev/ftpsrv) | elfldr :9021 |
 
-ElKerninoStuff 是社区延续的 kstuff-ng 分支，支持 14.00–14.42 固件，负责 FPKG / FSELF 内核补丁，不需要 nexHEN。**在 14.42 实测发现 kstuff 加载后后续新 payload 无法正常启动（先发它会连带后面全部失效甚至崩溃），因此默认排在最后发送**；ShadowMount+ 会先启动并自动等待 kstuff 就绪后再挂载。nanoDNS 是极简 DNS 代理（监听 53，配置文件 `/data/nanodns/nanodns.ini`，默认 `bind=127.0.0.1`，局域网访问需改为 `0.0.0.0`），选 PS5 版资产 `nanodns.elf`。CheatRunner 是网页版金手指 / 补丁训练器：发送后浏览器打开 `http://<PS5-IP>:9999`，码表放 `/data/cheatrunner/cheats`（`.mc4` / `.shn` / `.json`），补丁放 `/data/cheatrunner/patches`；注意其在 14.23/14.42 + elnino 链上存在无法绑定 9999 的兼容性问题（上游 issue #63），属已知现象。
+相邻 payload 之间默认等待 **10 秒**（`R2Trigger.defaultInterval`）。nexHEN 先启动，提供 FTP（2121）与 elfldr（9021）；随后发送 web-file-mgr；接着把 ElKerninoStuff **经 nexHEN 的 FTP 上传**到 `/data/nexHEN/assets/services/kstuff.elf`（nexHEN 下次启动会优先加载这个自定义 kstuff，替代内置 kstuff-ng），之后再按顺序发送其余 payload。`ElKerninoStuff` 不再发送给 elfldr（14.42 实测直接经 elfldr 加载 kstuff 后，后续 payload 会失效甚至引发内核 panic）。web-file-mgr 默认监听 8888（被占用则顺延 8889+，浏览器打开 `http://<PS5-IP>:8888/`）。nanoDNS 是极简 DNS 代理（默认 `bind=127.0.0.1`，配置文件 `/data/nanodns/nanodns.ini`，局域网访问需改为 `0.0.0.0`），选 PS5 版资产 `nanodns.elf`。CheatRunner 在 14.x + elnino 链上无法绑定 9999（上游 issue #63），已从默认清单移除。
 
 每个默认项都在代码中固定了 GitHub Release 直链与 SHA-256。缓存命中仍会校验哈希，不匹配自动重下；点「校验 / 更新」会先用 GitHub API 对比最新版本，有新版本时弹窗确认后才下载替换。
 
@@ -96,7 +96,7 @@ elnino-dns probe [--server 151.80.59.238] [--apply]   # 探测 DNS 并归纳规�
 elnino-dns payloads [--root <path>]                   # 列出缓存 payload 及 SHA-256 校验状态
 elnino-dns fetch [--root <path>] [--force]            # 下载/校验/补全默认 payload
 elnino-dns check-updates [--root <path>]              # 查询默认 payload 是否有新版本
-elnino-dns send <id|文件名> [--ps5 <ip>]               # 发送单个 payload 到 PS5:9021
+elnino-dns send <id|文件名> [--ps5 <ip>]               # 发送单个 payload（kstuff 自动走 FTP 上传，其余发 :9021）
 elnino-dns send-all [--ps5 <ip>]                      # 按顺序发送全部
 sudo elnino-dns serve --root ./elnino [--host <ip>]   # 启动 DNS + HTTPS 服务
 ```
@@ -104,8 +104,9 @@ sudo elnino-dns serve --root ./elnino [--host <ip>]   # 启动 DNS + HTTPS 服�
 ## 常见问题
 
 - **PS5 打开用户指南提示「无法连接服务器」**：先确认 App 服务在运行、Mac IP 与 PS5 主 DNS 一致；若刚重新打包过 App，macOS 应用防火墙的放行记录会因二进制哈希变化而失效（App 会自动检测并重新放行，也可在 App 日志里确认 `✓ 已自动放行防火墙入站`）。
-- **kstuff 没生效**：确认固件版本被对应的 kstuff 分支支持；若 kstuff 之后发送的 payload 都不监听端口（或发送后 PS5 崩溃），把 ElKerninoStuff 调到发送顺序最后再试。
-- **CheatRunner 打不开 `:9999`**：这是其与 14.x + elnino 链的兼容问题（上游 issue #63），与发送方式无关。
+- **kstuff 自定义上传失败**：确认 nexHEN 已启动且 FTP 2121 开放；若端口不通，说明 nexHEN 未成功加载。上传后的自定义 kstuff 在 nexHEN **下一次启动**时才会被优先使用。
+- **web-file-mgr 打不开**：它默认监听 8888（被占用会顺延到 8889 及以上），以 PS5 启动通知里显示的端口为准。
+- **nanoDNS 未生效**：默认配置 `bind=127.0.0.1`，只监听 PS5 本机回环，局域网从外部探测 53 不通属正常；需全局接管时编辑 `/data/nanodns/nanodns.ini` 改为 `0.0.0.0`。
 - **Mac 端口被占用**：53/443 需要 root 且不能被其它 DNS/Web 服务占用。
 
 ## 免责声明
@@ -121,4 +122,4 @@ sudo elnino-dns serve --root ./elnino [--host <ip>]   # 启动 DNS + HTTPS 服�
 
 - [BreadJS/elnino](https://github.com/BreadJS/elnino) — PS5 WebKit 越狱链
 - [EchoStretch/kstuff-ng](https://github.com/EchoStretch/kstuff-ng)、[Fenix46/kstuff-ng-14.23](https://github.com/Fenix46/kstuff-ng-14.23) — kstuff
-- 各 payload 作者：itsPLK、drakmor、owendswang、ps5-payload-dev
+- 各 payload 作者：ItsJokerZz、itsPLK、drakmor、owendswang、ps5-payload-dev
