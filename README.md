@@ -44,7 +44,7 @@ cd PS5助手
 ./build-app.sh
 ```
 
-产物会生成在仓库根目录：`PS5助手.app`（adhoc 签名）、`PS5助手-1.0.0.dmg` 和命令行工具 `elnino-dns`。
+产物会生成在仓库根目录：`PS5助手.app`（adhoc 签名）、`PS5助手-1.0.1.dmg` 和命令行工具 `elnino-dns`。
 
 ## 使用
 
@@ -62,7 +62,7 @@ cd PS5助手
 |---|---|---|---|---|
 | 1 | nexHEN | v1.50 | [ItsJokerZz/nexHEN](https://github.com/ItsJokerZz/nexHEN) | elfldr :9021 |
 | 2 | web-file-mgr | v1.18 | [owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) | elfldr :9021 |
-| 3 | ElKerninoStuff（kstuff） | v0.1.3（Fenix46/kstuff-ng-14.23） | [Fenix46/kstuff-ng-14.23](https://github.com/Fenix46/kstuff-ng-14.23) | **FTP :2121 上传到 `/data/nexHEN/assets/services/kstuff.elf`** |
+| 3 | ElKerninoStuff（kstuff） | v0.1.6 | [Fenix46/kstuff-ng-14.xx](https://github.com/Fenix46/kstuff-ng-14.xx) | **FTP :2121 上传到 `/data/nexHEN/assets/services/kstuff.elf`** |
 | 4 | Payload Manager | v0.6.6 | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) | elfldr :9021 |
 | 5 | ShadowMount+ | 1.17beta13b | [drakmor/ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) | elfldr :9021 |
 | 6 | nanoDNS（PS5 版） | 0.4a | [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) | elfldr :9021 |

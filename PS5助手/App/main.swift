@@ -5,7 +5,7 @@ import Darwin
 import CryptoKit
 import UniformTypeIdentifiers
 
-private let appVersion = "1.0.0"
+private let appVersion = "1.0.1"
 
 private func shQuote(_ s: String) -> String {
     "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -81,6 +81,7 @@ private struct RuleSnapshot: Codable {
 struct PayloadItem: Identifiable {
     let id: String
     let fileName: String
+    let version: String
     let size: Int64
     var sizeText: String {
         size >= 1_000_000 ? String(format: "%.2f MB", Double(size) / 1_000_000)
@@ -285,6 +286,7 @@ final class Controller: ObservableObject {
             "ftpsrv": "ftpsrv"
         ]
         var byName: [String: PayloadItem] = [:]
+        let versionByName = Dictionary(uniqueKeysWithValues: PayloadCatalog.resolvedEntries(root: rootDir).map { ($0.filename, $0.version) })
         if let files = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.fileSizeKey]) {
             for f in files where f.pathExtension.lowercased() == "elf" {
                 guard let data = try? Data(contentsOf: f, options: .mappedIfSafe),
@@ -292,7 +294,7 @@ final class Controller: ObservableObject {
                 let name = f.lastPathComponent
                 let size = (try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? Int64(data.count)
                 let id = map.first { name.lowercased().contains($0.key.lowercased()) }?.value ?? name
-                byName[name] = PayloadItem(id: id, fileName: name, size: size)
+                byName[name] = PayloadItem(id: id, fileName: name, version: versionByName[name] ?? "自定义", size: size)
             }
         }
         let savedOrder = (try? Data(contentsOf: orderURL))
@@ -856,7 +858,7 @@ struct ContentView: View {
             ForEach(Array(ctrl.payloads.enumerated()), id: \.element.id) { index, item in
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(index + 1). \(item.id)").font(.subheadline).bold()
+                        Text("\(index + 1). \(item.id) · \(item.version)").font(.subheadline).bold()
                         Text("\(item.fileName) · \(item.sizeText)")
                             .font(.caption).foregroundStyle(.secondary)
                     }

@@ -49,13 +49,13 @@ enum PayloadCatalog {
         ),
         PayloadEntry(
             id: "ElKerninoStuff",
-            filename: "ElKerninoStuff-v0.1.3-kstuff.elf",
-            version: "v0.1.3",
-            url: "https://github.com/Fenix46/kstuff-ng-14.23/releases/download/v0.1.3/kstuff.elf",
+            filename: "ElKerninoStuff-v0.1.6-kstuff.elf",
+            version: "v0.1.6",
+            url: "https://github.com/Fenix46/kstuff-ng-14.xx/releases/download/v0.1.6/kstuff.elf",
             note: "14.xx kstuff（经 FTP 上传到 /data/nexHEN/assets/services/kstuff.elf，nexHEN 优先加载）",
-            repo: "Fenix46/kstuff-ng-14.23",
+            repo: "Fenix46/kstuff-ng-14.xx",
             assetName: "kstuff.elf",
-            sha256: "c84ffeb09eb91c861d4a9ea523dd4c4c8237e04781242c1ec89237f33dd8b6b5"
+            sha256: "d9fed3a5a854c1b8a4dc24e5ad69e7fe4b33e60bda374d710b49d60f53dc74b9"
         ),
         PayloadEntry(
             id: "Payload Manager",

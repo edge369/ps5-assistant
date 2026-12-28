@@ -137,7 +137,7 @@ final class HTTPSServer {
         let ext = (file.pathExtension as NSString).lowercased
         let contentType = file.lastPathComponent == "index.html"
             ? "text/html; charset=utf-8"
-            : (Self.mime[ext] ?? "application/octet-stream")
+            : (Self.mime["." + ext] ?? "application/octet-stream")
         let header = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(size)\r\nCache-Control: no-store\r\nPragma: no-cache\r\nExpires: 0\r\nConnection: close\r\n\r\n"
         log("\(method) \(pathname) 200 \(file.lastPathComponent)")
 
@@ -156,7 +156,14 @@ final class HTTPSServer {
     private func send(_ header: String, data: Data?, on connection: NWConnection) {
         var payload = Data(header.utf8)
         if let data = data { payload.append(data) }
-        connection.send(content: payload, completion: .contentProcessed { _ in
+        // Mark the response as the final message and close only after the
+        // transport has processed it. Sending with the default message context
+        // and cancelling immediately can tear the connection down before a large
+        // body (e.g. the 680 KB boot.fast.js) is flushed, making the PS5 browser
+        // fire script.onerror ("Failed to load script") even though the server
+        // logged 200.
+        connection.send(content: payload, contentContext: .finalMessage, isComplete: true,
+                        completion: .contentProcessed { _ in
             connection.cancel()
         })
     }
