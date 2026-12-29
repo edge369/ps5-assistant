@@ -44,7 +44,7 @@ cd PS5助手
 ./build-app.sh
 ```
 
-产物会生成在仓库根目录：`PS5助手.app`（adhoc 签名）、`PS5助手-1.0.1.dmg` 和命令行工具 `elnino-dns`。
+产物会生成在仓库根目录：`PS5助手.app`（adhoc 签名）、`PS5助手-1.0.2.dmg` 和命令行工具 `elnino-dns`。
 
 ## 使用
 

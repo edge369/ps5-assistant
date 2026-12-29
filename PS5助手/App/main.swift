@@ -5,7 +5,7 @@ import Darwin
 import CryptoKit
 import UniformTypeIdentifiers
 
-private let appVersion = "1.0.1"
+private let appVersion = "1.0.2"
 
 private func shQuote(_ s: String) -> String {
     "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -118,7 +118,9 @@ final class Controller: ObservableObject {
     var cacheDir: URL { rootDir.appendingPathComponent("payloads-cache", isDirectory: true) }
     var logURL: URL { supportDir.appendingPathComponent("elnino-dns.log") }
     var fwStateURL: URL { supportDir.appendingPathComponent("firewall-allow.txt") }
+    var envStampURL: URL { supportDir.appendingPathComponent("daemon-env.txt") }
     private let fwTool = "/usr/libexec/ApplicationFirewall/socketfilterfw"
+    private let sudoersPath = "/etc/sudoers.d/ps5-assistant"
     private var firewallPending = false
     private var checkingUpdates = false
     private var didAutoCheckUpdates = false
@@ -131,10 +133,9 @@ final class Controller: ObservableObject {
         if !FileManager.default.fileExists(atPath: logURL.path) {
             FileManager.default.createFile(atPath: logURL.path, contents: nil)
         }
-        // 复用仍在运行的服务控制通道，避免重复拉起产生多个 Touch ID 弹窗
+        // 复用控制通道（端口/token 是写入 launchd plist 的，不能重新生成）
         if let data = try? Data(contentsOf: controlURL),
-           let info = try? JSONDecoder().decode(ControlInfo.self, from: data),
-           ControlServer.send(port: info.port, token: info.token, command: "STATUS", timeout: 0.3)?.hasPrefix("OK") == true {
+           let info = try? JSONDecoder().decode(ControlInfo.self, from: data) {
             controlPort = info.port
             controlToken = info.token
         } else {
@@ -149,6 +150,7 @@ final class Controller: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.poll()
         }
+        // 生命周期跟随 App：退出 App 即停止本地服务
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
         ) { [weak self] _ in
@@ -157,12 +159,17 @@ final class Controller: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self = self else { return }
             DispatchQueue.global(qos: .userInitiated).async {
-                let needs = self.firewallNeedsFix()
+                let alive = ControlServer.send(port: self.controlPort, token: self.controlToken, command: "STATUS", timeout: 0.3)?.hasPrefix("OK") == true
+                let stampOK = self.envStampMatches()
                 DispatchQueue.main.async {
-                    if self.running {
-                        if needs { self.applyFirewallStandalone() }
+                    if alive && stampOK {
+                        self.appendLog("✓ 本地服务已在运行（随 App 启停，关闭 App 会自动停止）")
+                        self.refresh()
                     } else {
-                        self.startServer()
+                        if alive && !stampOK {
+                            self.appendLog("检测到旧版后台常驻服务（开机自启模式），正在切换为「随 App 启停」")
+                        }
+                        self.startServer(force: true)
                     }
                 }
             }
@@ -557,33 +564,176 @@ final class Controller: ObservableObject {
         }
     }
 
-    func startServer() {
-        guard !busy, !running else { return }
+    // MARK: - 本地服务（生命周期跟随 App：开 App 启动，退出 App 停止，开机不自启）
+
+    private let daemonLabel = "local.elninodns.server"
+    private var daemonPlistPath: String { "/Library/LaunchDaemons/\(daemonLabel).plist" }
+
+    private func xmlEscape(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;")
+         .replacingOccurrences(of: "<", with: "&lt;")
+         .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    /// 服务 plist 内容。RunAtLoad/KeepAlive 均 false：开机不自启，只由 App 启停。
+    /// 刻意不写死 --host，由 elnino-dns 启动时自动探测本机局域网 IP。
+    private func daemonPlistContent() -> String {
+        let args = [
+            helperURL.path, "serve",
+            "--root", rootDir.path,
+            "--rules", rulesURL.path,
+            "--control-port", String(controlPort),
+            "--control-token", controlToken
+        ]
+        let argXML = args.map { "        <string>\(xmlEscape($0))</string>" }.joined(separator: "\n")
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key>
+            <string>\(daemonLabel)</string>
+            <key>ProgramArguments</key>
+            <array>
+        \(argXML)
+            </array>
+            <key>RunAtLoad</key>
+            <false/>
+            <key>KeepAlive</key>
+            <false/>
+            <key>ThrottleInterval</key>
+            <integer>5</integer>
+            <key>StandardOutPath</key>
+            <string>\(xmlEscape(logURL.path))</string>
+            <key>StandardErrorPath</key>
+            <string>\(xmlEscape(logURL.path))</string>
+        </dict>
+        </plist>
+        """
+    }
+
+    private func daemonPlistMatches() -> Bool {
+        guard let data = FileManager.default.contents(atPath: daemonPlistPath),
+              let text = String(data: data, encoding: .utf8) else { return false }
+        return text == daemonPlistContent()
+    }
+
+    /// 仅允许「启停本服务」的免密 sudo 规则，避免每次打开 App 都要按 Touch ID
+    private func sudoersContent() -> String {
+        let user = NSUserName()
+        return """
+        # PS5助手：允许免密启停本地 elnino 服务（由 PS5助手.app 自动维护）
+        \(user) ALL=(root) NOPASSWD: /bin/launchctl kickstart -k system/\(daemonLabel)
+        \(user) ALL=(root) NOPASSWD: /bin/launchctl kickstart system/\(daemonLabel)
+        \(user) ALL=(root) NOPASSWD: /bin/launchctl bootstrap system \(daemonPlistPath)
+        \(user) ALL=(root) NOPASSWD: /bin/launchctl bootout system/\(daemonLabel)
+        """
+    }
+
+    private func envStampContent() -> String {
+        "\(daemonPlistContent())\n---\n\(sudoersContent())"
+    }
+
+    private func envStampMatches() -> Bool {
+        guard let saved = try? String(contentsOf: envStampURL, encoding: .utf8) else { return false }
+        return saved == envStampContent()
+    }
+
+    func startServer(force: Bool = false) {
+        guard !busy, force || !running else { return }
         busy = true
-        statusText = "检查防火墙放行…"
+        statusText = "启动服务…"
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let needs = self?.firewallNeedsFix() ?? false
-            DispatchQueue.main.async { self?.launchServer(needsFirewall: needs) }
+            guard let self = self else { return }
+            let needsFW = self.firewallNeedsFix()
+            let stampOK = self.envStampMatches()
+            DispatchQueue.main.async {
+                if needsFW || !stampOK {
+                    // 首次 / 升级 / 二进制更新：一次 Touch ID 完成放行 + 安装环境
+                    self.launchServer(needsFirewall: needsFW)
+                } else {
+                    self.startDaemonPasswordless { ok in
+                        if ok {
+                            self.busy = false
+                            self.appendLog("✓ 本地服务已启动（随 App 运行）")
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.refresh() }
+                        } else {
+                            self.launchServer(needsFirewall: false)
+                        }
+                    }
+                }
+            }
         }
     }
 
-    private func launchServer(needsFirewall: Bool) {
-        guard !running else {
-            busy = false
-            return
+    /// 免密启停（依赖已安装的 sudoers 规则）；失败时调用方回退到 Touch ID 流程
+    private func startDaemonPasswordless(completion: @escaping (Bool) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            func sudo(_ args: [String]) -> Int32 {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+                p.arguments = ["-n"] + args
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                p.standardInput = FileHandle.nullDevice
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    return p.terminationStatus
+                } catch { return -1 }
+            }
+            var ok = sudo(["/bin/launchctl", "kickstart", "-k", "system/\(self.daemonLabel)"]) == 0
+            if !ok {
+                _ = sudo(["/bin/launchctl", "bootstrap", "system", self.daemonPlistPath])
+                ok = sudo(["/bin/launchctl", "kickstart", "-k", "system/\(self.daemonLabel)"]) == 0
+            }
+            DispatchQueue.main.async { completion(ok) }
         }
+    }
+
+    /// 写入 plist / sudoers 并注册服务（启动它）；顺带清掉残留 serve 进程
+    private func launchDaemonCommand() -> String {
+        let b64 = Data(daemonPlistContent().utf8).base64EncodedString()
+        let plist = shQuote(daemonPlistPath)
+        let servePattern = shQuote(helperURL.path + " serve")
+        let appPID = ProcessInfo.processInfo.processIdentifier
+        let sudoersB64 = Data(sudoersContent().utf8).base64EncodedString()
+        let stampB64 = Data(envStampContent().utf8).base64EncodedString()
+        let stamp = shQuote(envStampURL.path)
+        let sudoersTmp = "/tmp/ps5-assistant.sudoers.tmp"
+        return [
+            "mkdir -p /Library/LaunchDaemons",
+            "printf '%s' '\(b64)' | /usr/bin/base64 -D > \(plist)",
+            "chown root:wheel \(plist)",
+            "chmod 644 \(plist)",
+            "printf '%s' '\(sudoersB64)' | /usr/bin/base64 -D > \(sudoersTmp)",
+            "if /usr/sbin/visudo -cf \(sudoersTmp) >/dev/null 2>&1; then /usr/bin/install -m 440 -o root -g wheel \(sudoersTmp) /etc/sudoers.d/ps5-assistant && echo '[PS5助手] 免密启停规则已安装'; else echo '[PS5助手] sudoers 校验失败，保持 Touch ID 方式'; fi",
+            "/bin/rm -f \(sudoersTmp)",
+            "/bin/launchctl bootout system/\(daemonLabel) >/dev/null 2>&1 || true",
+            "/usr/bin/pkill -f \(servePattern) >/dev/null 2>&1 || true",
+            "/bin/sleep 1",
+            // launchd 在刚 bootout 后立刻 bootstrap 偶发 EIO(5)，重试几次
+            "ok=0; for i in 1 2 3 4 5 6; do if /bin/launchctl bootstrap system \(plist); then ok=1; break; fi; /bin/sleep 2; done",
+            "/bin/launchctl enable system/\(daemonLabel) >/dev/null 2>&1 || true",
+            "if [ \"$ok\" = 1 ]; then /bin/launchctl kickstart -k system/\(daemonLabel) >/dev/null 2>&1 || true; printf '%s' '\(stampB64)' | /usr/bin/base64 -D > \(stamp); echo '[PS5助手] 本地服务已注册并启动（随 App 启停）'; else echo '[PS5助手] launchctl bootstrap 失败（已重试 6 次）'; fi",
+            ": --parent-pid \(appPID)"
+        ].joined(separator: "; ")
+    }
+
+    private func launchServer(needsFirewall: Bool) {
         firewallPending = needsFirewall
         if needsFirewall {
-            statusText = "请求 Touch ID（放行防火墙 + 启动服务）…"
-            appendLog("防火墙未放行 elnino-dns（或程序已更新），将在本次 Touch ID 授权中自动放行入站")
+            statusText = "请求 Touch ID（放行防火墙 + 准备服务环境）…"
+            appendLog("防火墙未放行 elnino-dns（或程序已更新），将在本次 Touch ID 授权中自动放行入站并更新本地服务")
         } else {
-            statusText = "请求 Touch ID 验证…"
+            statusText = "请求 Touch ID（准备服务环境）…"
+            appendLog("更新本地服务配置（仅一次授权；之后开 App 自动启动、退出 App 自动停止，无需再按指纹）")
         }
-        let appPID = ProcessInfo.processInfo.processIdentifier
         saveControlInfo()
+        let appPID = ProcessInfo.processInfo.processIdentifier
         let fwPrefix = needsFirewall ? firewallCommand() + "; " : ""
-        let serveCmd = "\(fwPrefix)\(shQuote(helperURL.path)) serve --root \(shQuote(rootDir.path)) --host \(shQuote(hostIP)) --rules \(shQuote(rulesURL.path)) --control-port \(controlPort) --control-token \(shQuote(controlToken)) --parent-pid \(appPID) >> \(shQuote(logURL.path)) 2>&1 < /dev/null"
-        runViaTouchID(serveCmd, watchdogPID: Int(appPID)) { [weak self] result in
+        runViaTouchID("\(fwPrefix)\(launchDaemonCommand())", watchdogPID: Int(appPID)) { [weak self] result in
             guard let self = self else { return }
             self.busy = false
             if result.hasPrefix("授权失败") || result.hasPrefix("执行失败") {
@@ -592,36 +742,36 @@ final class Controller: ObservableObject {
                 self.appendLog(result)
             } else {
                 self.appendLog("已请求 Touch ID 验证，请在系统弹窗中确认指纹")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.refresh() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.refresh() }
             }
         }
-    }
-
-    func stopServerSync() {
-        let reply = ControlServer.send(port: controlPort, token: controlToken, command: "QUIT")
-        if reply?.hasPrefix("OK") == true {
-            appendLog("App 退出，服务已自动停止")
-        }
-        try? FileManager.default.removeItem(at: controlURL)
     }
 
     func stopServer() {
         guard !busy else { return }
         busy = true
         statusText = "停止中…"
-        let reply = ControlServer.send(port: controlPort, token: controlToken, command: "QUIT")
+        let reply = ControlServer.send(port: controlPort, token: controlToken, command: "QUIT", timeout: 0.8)
         if reply?.hasPrefix("OK") == true {
             busy = false
-            appendLog("服务已停止")
+            appendLog("服务已停止（重开 App 会再次启动）")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() }
             return
         }
-        let cmd = "pkill -f \(shQuote(helperURL.path)) || true"
+        let cmd = "/bin/launchctl bootout system/\(daemonLabel) >/dev/null 2>&1 || true; /usr/bin/pkill -f \(shQuote(helperURL.path + " serve")) >/dev/null 2>&1 || true"
         runViaTouchID(cmd) { [weak self] result in
             guard let self = self else { return }
             self.busy = false
             self.appendLog(result.hasPrefix("授权失败") ? result : "服务已停止")
-            self.refresh()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() }
+        }
+    }
+
+    /// App 退出时同步通知服务自行退出（服务随 App 生命周期）
+    func stopServerSync() {
+        let reply = ControlServer.send(port: controlPort, token: controlToken, command: "QUIT", timeout: 1.0)
+        if reply?.hasPrefix("OK") == true {
+            appendLog("App 退出，本地服务已停止")
         }
     }
 
@@ -804,7 +954,7 @@ struct ContentView: View {
         HStack(spacing: 10) {
             Circle().fill(ctrl.running ? Color.green : Color.gray).frame(width: 10, height: 10)
             Text(ctrl.statusText).font(.headline)
-            Text("（随 App 自动启停）").font(.caption).foregroundStyle(.secondary)
+            Text("（随 App 启停 · 打开 App 即启动 · 退出 App 即停止）").font(.caption).foregroundStyle(.secondary)
             Spacer()
             if ctrl.running {
                 Button("停止服务") { ctrl.stopServer() }.disabled(ctrl.busy)
@@ -945,6 +1095,24 @@ let window = NSWindow(
 window.title = "PS5助手"
 window.center()
 window.contentView = NSHostingView(rootView: ContentView(ctrl: controller))
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    // 关闭窗口即退出 App（本地服务生命周期跟随 App）
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+let appDelegate = AppDelegate()
+NSApp.delegate = appDelegate
+
+// 被 kill / 注销 / 关机（SIGTERM、SIGINT）时也先停服务再退出
+signal(SIGTERM, SIG_IGN)
+signal(SIGINT, SIG_IGN)
+let sigTermSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+sigTermSource.setEventHandler { controller.stopServerSync(); exit(0) }
+sigTermSource.resume()
+let sigIntSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+sigIntSource.setEventHandler { controller.stopServerSync(); exit(0) }
+sigIntSource.resume()
+
 window.makeKeyAndOrderFront(nil)
 NSApp.setActivationPolicy(.regular)
 NSApp.activate(ignoringOtherApps: true)

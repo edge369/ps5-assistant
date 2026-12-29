@@ -64,7 +64,64 @@ final class HTTPSServer {
         listener = nil
     }
 
+    /// 启动后本机自检：确认 TLS 真的能握手并返回首页，尽早暴露证书/钥匙串/权限问题
+    func selfCheck() {
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, _, complete in
+            complete(true)
+        }, DispatchQueue.global())
+        let params = NWParameters(tls: tls)
+        let conn = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port) ?? 443, using: params)
+        let done = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var result = "超时"
+        var finished = false
+        func finish(_ value: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            if !finished { finished = true; result = value; done.signal() }
+        }
+        conn.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                let req = "GET / HTTP/1.1\r\nHost: manuals.playstation.net\r\nConnection: close\r\n\r\n"
+                conn.send(content: Data(req.utf8), completion: .contentProcessed { _ in })
+            case .failed(let error):
+                finish(error.localizedDescription)
+            default:
+                break
+            }
+        }
+        conn.start(queue: .global())
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, error in
+            if let data = data, let text = String(data: data, encoding: .utf8), text.hasPrefix("HTTP/1.1 200") {
+                finish("OK")
+            } else if let error = error {
+                finish(error.localizedDescription)
+            } else {
+                finish("响应异常")
+            }
+        }
+        _ = done.wait(timeout: .now() + 5)
+        conn.cancel()
+        if result == "OK" {
+            log("✓ HTTPS 自检通过（本机 TLS 握手 + 首页 200）")
+        } else {
+            log("⚠ HTTPS 自检失败: \(result)（此时 PS5 会提示无法连接服务器）")
+        }
+    }
+
     private func handle(_ connection: NWConnection) {
+        connection.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed(let error):
+                self?.log("HTTPS 连接失败: \(error.localizedDescription)")
+            case .waiting(let error):
+                self?.log("HTTPS 连接等待: \(error.localizedDescription)")
+            default:
+                break
+            }
+        }
         connection.start(queue: queue)
         receiveRequest(connection, buffer: Data())
     }
@@ -77,10 +134,24 @@ final class HTTPSServer {
             if let headerEnd = data.range(of: Data("\r\n\r\n".utf8)) {
                 let head = String(decoding: data[..<headerEnd.lowerBound], as: UTF8.self)
                 let body = data[headerEnd.upperBound...]
+                let contentLength = head.split(separator: "\r\n").dropFirst()
+                    .first { $0.lowercased().hasPrefix("content-length:") }
+                    .flatMap { Int($0.split(separator: ":", maxSplits: 1).last?.trimmingCharacters(in: .whitespaces) ?? "") } ?? 0
+                if body.count < contentLength {
+                    if isComplete || error != nil {
+                        self.log("HTTPS 请求体不完整（\(body.count)/\(contentLength)）")
+                        connection.cancel()
+                        return
+                    }
+                    self.receiveRequest(connection, buffer: data)
+                    return
+                }
                 self.respond(head: head, body: body, connection: connection)
                 return
             }
             if isComplete || error != nil || data.count > 131072 {
+                let reason = error.map { "\($0.localizedDescription)" } ?? "0 字节或未收完请求头"
+                self.log("HTTPS 连接中断（未收到完整请求，可能是 TLS 握手失败或连接被中断）: \(reason)")
                 connection.cancel()
                 return
             }

@@ -319,6 +319,9 @@ if enableHTTPS {
         }
         try server.start()
         https = server
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.8) {
+            server.selfCheck()
+        }
     } catch {
         fputs("HTTPS 初始化失败: \(error.localizedDescription)\n", stderr)
         exit(1)
@@ -390,6 +393,22 @@ termSource.resume()
 let reloadSource = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
 reloadSource.setEventHandler { reloadRules() }
 reloadSource.resume()
+
+// 后台常驻（launchd）时可能在开机网络就绪前就启动了：定期重新探测本机局域网 IP，
+// 一旦拿到真实 IP 就更新 DNS 劫持目标，避免开机后 hijack 指向 127.0.0.1 导致 PS5 连不上。
+if command == "serve" {
+    let ipWatchdog = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+    ipWatchdog.schedule(deadline: .now() + 2, repeating: 3)
+    ipWatchdog.setEventHandler {
+        guard let detected = detectLANIP(), detected != "127.0.0.1", detected != hostIP else { return }
+        hostIP = detected
+        dns.log("⚠ 本机局域网 IP 变化/就绪: \(detected)（原 \(rules.localIP)）→ 更新 DNS 劫持目标")
+        if let fresh = RuleStore.load(from: rulesURL) {
+            dns.updateRules(fresh.engine(localIP: hostIP))
+        }
+    }
+    ipWatchdog.resume()
+}
 
 do {
     try dns.start()
