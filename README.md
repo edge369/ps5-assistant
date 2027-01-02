@@ -1,15 +1,16 @@
 # PS5助手（macOS）
 
-一个跑在 macOS 上的 PS5 折腾辅助工具：把 PS5 的 DNS 指向 Mac 后，直接在 PS5「用户指南」里自动运行 [BreadJS/elnino](https://github.com/BreadJS/elnino) 越狱链，并在链跑完后按下手柄 R2，按自定义顺序向 PS5 发送 payload ELF。
+一个跑在 macOS 上的 PS5 折腾辅助工具：把 PS5 的 DNS 指向 Mac 后，直接在 PS5「用户指南」里自动运行 [BreadJS/elnino](https://github.com/BreadJS/elnino) 越狱链，并在链跑完后按下手柄 R2，按自定义顺序向 PS5 的 `elfldr`（9021）发送已勾选的 payload ELF。
 
 ## 它能做什么
 
 - **DNS 劫持**：本地 DNS 服务（UDP/TCP 53）把 `manuals.playstation.net` 指向本机，PS5 打开「用户指南」即命中本地页面，无需手动输入网址。
-- **本地托管 elnino**：内置自签 HTTPS 服务（443），自动生成含 `manuals.playstation.net` SAN 的证书，托管 `elnino/` 下的越狱链页面。
-- **R2 触发 payload 注入**：页面加载 `r2-loader.js`，监听到手柄 R2（PS5 WebKit 映射为 `keydown F8`，`Gamepad.buttons[7]` 兜底）后 POST `/r2-trigger`，Mac 按配置顺序投递缓存中的 payload：一般 payload 发给 PS5 的 `elfldr`（端口 9021），ElKerninoStuff（kstuff）经 nexHEN 的 FTP（端口 2121）上传到 `/data/nexHEN/assets/services/kstuff.elf`，相邻间隔默认 10 秒。
-- **默认 payload 管理**：带 SHA-256 固定校验、「校验 / 更新」（查询 GitHub Releases 最新版本，有新版本时弹窗确认后下载替换），支持导入自定义 ELF 与拖拽式排序。
+- **本地托管 elnino**：内置自签 HTTPS 服务（443），自动生成含 `manuals.playstation.net` SAN 的叶证书（PS5 只接受自签叶证书，证书异常时自动重建），托管 `elnino/` 下的越狱链页面。
+- **R2 触发 payload 注入**：页面加载 `r2-loader.js`，监听到手柄 R2（PS5 WebKit 映射为 `keydown F8`，`Gamepad.buttons[7]` 兜底）后 POST `/r2-trigger`，Mac 按排序向 PS5 `elfldr`（端口 9021）投递**已勾选**的 payload，相邻间隔默认 10 秒。
+- **默认 payload 管理**：带 SHA-256 固定校验；每项可勾选 / 取消勾选（批量发送与 R2 只发勾选项，默认全选）；支持拖拽 / 上下移动排序、导入自定义 ELF、导出单项 / 已勾选 / 全部；「校验 / 更新」查询 GitHub Releases，有新版本时弹窗确认后下载替换，缓存文件名会随最新版本号变化，更新完成后还会询问是否导出刚更新的 payload。
+- **仅发送 Payload 模式**：不启动本地 DNS / HTTPS 服务，直接把 payload 发到 PS5:9021；适合 PS5 已通过离线 autoloader（如 [eymenhuda/elnino-autoloader](https://github.com/eymenhuda/elnino-autoloader)）完成注入的场景。
 - **规则探测与同步**：内置探针，可探测公共 DNS 对索尼各服务的解析行为，自动归纳为「重定向 / 阻断 / 放行」规则并热重载。
-- **原生 App 外壳**：Touch ID 授权启动/停止服务，App 生命周期内自动启停（父进程看门狗）；自动检查并修复 macOS 应用防火墙对 `elnino-dns` 的入站放行（二进制哈希变化时自动重新放行）。
+- **原生 App 外壳**：服务的启动 / 停止跟随 App 生命周期（免密 launchd + sudoers，首次需 Touch ID 授权；打开 App 即启动、退出即停止）；自动检查并修复 macOS 应用防火墙对 `elnino-dns` 的入站放行（二进制哈希变化时自动重新放行）。
 - **实时日志**：界面内左右分栏显示规则、payload 列表与完整日志（操作日志 / 服务输出可切换、自动跟随、常显滚动条）。
 
 ## 目录结构
@@ -44,7 +45,7 @@ cd PS5助手
 ./build-app.sh
 ```
 
-产物会生成在仓库根目录：`PS5助手.app`（adhoc 签名）、`PS5助手-1.0.2.dmg` 和命令行工具 `elnino-dns`。
+产物会生成在仓库根目录：`PS5助手.app`（adhoc 签名）、`PS5助手-1.0.3.dmg` 和命令行工具 `elnino-dns`。
 
 ## 使用
 
@@ -52,25 +53,31 @@ cd PS5助手
 2. 在 App 的「PS5 设置」里确认 Mac 的局域网 IP（自动检测）与 PS5 的 IP；PS5 需与 Mac 在同一局域网。
 3. 在 PS5 进入 **设置 → 网络 → 设定互联网连接 → 编辑连接 → DNS 设置**，主 DNS 填 Mac 的局域网 IP（副 DNS 留空）。
 4. 打开 PS5 的「用户指南」——页面会自动加载并开始跑 elnino 越狱链，界面右侧日志实时显示进度。
-5. 越狱链跑完后，按手柄 **R2**（或在 App 里点某个 payload 的「发送」/「按当前顺序全部发送」），Mac 会按当前列表顺序投递 payload（kstuff 自动走 FTP 上传）。
+5. 越狱链跑完后，按手柄 **R2**（或在 App 里点某个 payload 的「发送」/「发送勾选的 Payload」），Mac 会按当前列表顺序把已勾选的 payload 发到 PS5:9021。
+6. 如果 PS5 走的是离线 autoloader 注入，可在 App 顶部把模式切到「仅发送 Payload」，跳过本地服务直接发送。
 
 > 首次运行或更换网络后，如果 PS5 提示「无法连接服务器」，多为 PS5 的 DNS 缓存未刷新：在 PS5 网络设置里重新断开再连接一次即可。
 
 ### 默认 payload（按发送顺序）
 
-| # | 名称 | 版本 | 来源 | 投递方式 |
-|---|---|---|---|---|
-| 1 | nexHEN | v1.50 | [ItsJokerZz/nexHEN](https://github.com/ItsJokerZz/nexHEN) | elfldr :9021 |
-| 2 | web-file-mgr | v1.18 | [owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) | elfldr :9021 |
-| 3 | ElKerninoStuff（kstuff） | v0.1.6 | [Fenix46/kstuff-ng-14.xx](https://github.com/Fenix46/kstuff-ng-14.xx) | **FTP :2121 上传到 `/data/nexHEN/assets/services/kstuff.elf`** |
-| 4 | Payload Manager | v0.6.6 | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) | elfldr :9021 |
-| 5 | ShadowMount+ | 1.17beta13b | [drakmor/ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) | elfldr :9021 |
-| 6 | nanoDNS（PS5 版） | 0.4a | [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) | elfldr :9021 |
-| 7 | ftpsrv | v0.23 | [ps5-payload-dev/ftpsrv](https://github.com/ps5-payload-dev/ftpsrv) | elfldr :9021 |
+所有 payload 都经 PS5 `elfldr`（9021）发送；`ElKerninoStuff`（kstuff）必须先于 OnionHEN 发送——OnionHEN 自身不加载 kstuff，启动时会用 `mprotect` 探测内核是否已可写可执行，未就绪则等待后退出；OnionHEN 启动后还会把私有 elfldr 推送到 9020。
 
-相邻 payload 之间默认等待 **10 秒**（`R2Trigger.defaultInterval`）。nexHEN 先启动，提供 FTP（2121）与 elfldr（9021）；随后发送 web-file-mgr；接着把 ElKerninoStuff **经 nexHEN 的 FTP 上传**到 `/data/nexHEN/assets/services/kstuff.elf`（nexHEN 下次启动会优先加载这个自定义 kstuff，替代内置 kstuff-ng），之后再按顺序发送其余 payload。`ElKerninoStuff` 不再发送给 elfldr（14.42 实测直接经 elfldr 加载 kstuff 后，后续 payload 会失效甚至引发内核 panic）。web-file-mgr 默认监听 8888（被占用则顺延 8889+，浏览器打开 `http://<PS5-IP>:8888/`）。nanoDNS 是极简 DNS 代理（默认 `bind=127.0.0.1`，配置文件 `/data/nanodns/nanodns.ini`，局域网访问需改为 `0.0.0.0`），选 PS5 版资产 `nanodns.elf`。CheatRunner 在 14.x + elnino 链上无法绑定 9999（上游 issue #63），已从默认清单移除。
+| # | 名称 | 版本 | 来源 |
+|---|---|---|---|
+| 1 | ElKerninoStuff（kstuff） | v0.2.0 | [Fenix46/kstuff-ng-14.xx](https://github.com/Fenix46/kstuff-ng-14.xx) |
+| 2 | OnionHEN | v1.1.0 | [aydencharles/onionHEN](https://github.com/aydencharles/onionHEN) |
+| 3 | AIO-Activator | v2.2.0-14.xx | [KacperFR/Kacpers-PS5-Account-Activator](https://github.com/KacperFR/Kacpers-PS5-Account-Activator) |
+| 4 | web-file-mgr | v1.19 | [owendswang/ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) |
+| 5 | Payload Manager | v0.6.7 | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) |
+| 6 | ShadowMount+ | 1.17beta13b | [drakmor/ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) |
+| 7 | nanoDNS（PS5 版） | 0.4a | [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) |
+| 8 | ftpsrv | v0.23 | [ps5-payload-dev/ftpsrv](https://github.com/ps5-payload-dev/ftpsrv) |
+| 9 | PS5Upload | v14.0.26 | [phantomptr/ps5upload](https://github.com/phantomptr/ps5upload) |
+| 10 | ElNinoAutoloader | v1.0.8 | [eymenhuda/elnino-autoloader](https://github.com/eymenhuda/elnino-autoloader) |
 
-每个默认项都在代码中固定了 GitHub Release 直链与 SHA-256。缓存命中仍会校验哈希，不匹配自动重下；点「校验 / 更新」会先用 GitHub API 对比最新版本，有新版本时弹窗确认后才下载替换。
+相邻 payload 之间默认等待 **10 秒**。web-file-mgr 默认监听 8888（被占用则顺延 8889+，浏览器打开 `http://<PS5-IP>:8888/`）；nanoDNS 是极简 DNS 代理（默认 `bind=127.0.0.1`，配置文件 `/data/nanodns/nanodns.ini`，局域网访问需改为 `0.0.0.0`）；PS5Upload 使用 9120（AVA1 传输）/ 9180（本机网页）；ElNinoAutoloader 是离线越狱交接用的安装器，默认不勾选，避免混入常规批量发送。CheatRunner 在 14.x + elnino 链上无法绑定 9999（上游 issue #63），已从默认清单移除。
+
+每个默认项都在代码中固定了 GitHub Release 直链与 SHA-256。缓存命中仍会校验哈希，不匹配自动重下；点「校验 / 更新」会先用 GitHub API 对比最新版本，有新版本时弹窗确认后才下载替换。更新后的缓存文件会改名为带最新版本号的名字，并同步排序与勾选记录。
 
 ### 数据目录
 
@@ -81,7 +88,8 @@ App 运行时数据位于 `~/Library/Application Support/PS5助手/`：
 | `elnino/` | 从 App 包内释放出来的托管站点（首次启动自动部署，含证书与 payload 缓存） |
 | `rules.json` | 当前 DNS 规则及更新时间 |
 | `payload-order.json` | payload 发送顺序 |
-| `payload-meta.json` | 已更新 payload 的版本与哈希记录 |
+| `payload-selection.json` | 勾选状态（记录未勾选的文件名，新导入默认勾选） |
+| `payload-meta.json` | 已更新 payload 的版本、哈希与当前文件名记录 |
 | `ps5-ip.txt` | PS5 的 IP |
 | `firewall-allow.txt` | 上次自动放行防火墙时 `elnino-dns` 的路径与哈希 |
 | `control.json` | 本机控制通道端口与令牌 |
@@ -93,18 +101,19 @@ App 内部调用的就是同一个二进制，也可以单独使用：
 
 ```bash
 elnino-dns probe [--server 151.80.59.238] [--apply]   # 探测 DNS 并归纳规则
-elnino-dns payloads [--root <path>]                   # 列出缓存 payload 及 SHA-256 校验状态
+elnino-dns payloads [--root <path>]                   # 列出缓存 payload、版本与 SHA-256 校验状态
 elnino-dns fetch [--root <path>] [--force]            # 下载/校验/补全默认 payload
 elnino-dns check-updates [--root <path>]              # 查询默认 payload 是否有新版本
-elnino-dns send <id|文件名> [--ps5 <ip>]               # 发送单个 payload（kstuff 自动走 FTP 上传，其余发 :9021）
-elnino-dns send-all [--ps5 <ip>]                      # 按顺序发送全部
-sudo elnino-dns serve --root ./elnino [--host <ip>]   # 启动 DNS + HTTPS 服务
+elnino-dns update --filename <文件名> --url <URL> --version <tag> [--asset <名称>] [--sha256 <hash>]  # 下载并替换单个 payload
+elnino-dns send <id|文件名> [--ps5 <ip>]               # 发送单个 payload 到 :9021
+elnino-dns send-all [--ps5 <ip>]                      # 按顺序发送已勾选的 payload
+elnino-dns serve --root ./elnino [--host <ip>]        # 启动 DNS + HTTPS 服务（需 root）
 ```
 
 ## 常见问题
 
-- **PS5 打开用户指南提示「无法连接服务器」**：先确认 App 服务在运行、Mac IP 与 PS5 主 DNS 一致；若刚重新打包过 App，macOS 应用防火墙的放行记录会因二进制哈希变化而失效（App 会自动检测并重新放行，也可在 App 日志里确认 `✓ 已自动放行防火墙入站`）。
-- **kstuff 自定义上传失败**：确认 nexHEN 已启动且 FTP 2121 开放；若端口不通，说明 nexHEN 未成功加载。上传后的自定义 kstuff 在 nexHEN **下一次启动**时才会被优先使用。
+- **PS5 打开用户指南提示「无法连接服务器」**：先确认 App 服务在运行、Mac IP 与 PS5 主 DNS 一致；若刚重新打包过 App，macOS 应用防火墙的放行记录会因二进制哈希变化而失效（App 会自动检测并重新放行，也可在 App 日志里确认 `✓ 已自动放行防火墙入站`）。日志里出现 `NWError -9831` 说明证书被拒（需自签叶证书），App 会自动重建；`-9858` 多为临时钥匙串失效，重启 App 即可。
+- **OnionHEN 起不来**：确认先发送了 ElKerninoStuff（kstuff），且 PS5 的 127.0.0.1:9021 有 elfldr 在运行（elnino 自带）；OnionHEN 最多等待 30 秒探测内核可写可执行。
 - **web-file-mgr 打不开**：它默认监听 8888（被占用会顺延到 8889 及以上），以 PS5 启动通知里显示的端口为准。
 - **nanoDNS 未生效**：默认配置 `bind=127.0.0.1`，只监听 PS5 本机回环，局域网从外部探测 53 不通属正常；需全局接管时编辑 `/data/nanodns/nanodns.ini` 改为 `0.0.0.0`。
 - **Mac 端口被占用**：53/443 需要 root 且不能被其它 DNS/Web 服务占用。

@@ -14,28 +14,51 @@ struct PayloadEntry {
 }
 
 /// 本地已更新的版本记录（payload-meta.json），覆盖默认清单里的 version / sha256 / url。
+/// filename 为当前缓存文件名（带最新版本号，如 ElKerninoStuff-v0.2.0-kstuff.elf）；旧记录没有该字段时沿用默认文件名。
 struct PayloadMeta: Codable {
     var version: String
     var sha256: String
     var url: String
     var assetName: String
+    var filename: String?
 }
 
 enum PayloadCatalog {
-    /// 默认 payload 缓存清单与默认发送顺序（nexHEN → web-file-mgr → ElKerninoStuff → Payload Manager → ShadowMount+ → nanoDNS → ftpsrv）。
-    /// nexHEN 启动后会提供 FTP(2121) 与 elfldr(9021)；ElKerninoStuff 不走 9021，而是通过 FTP 上传到
-    /// /data/nexHEN/assets/services/kstuff.elf，nexHEN 下次启动会优先加载该自定义 kstuff。
+    /// 默认 payload 缓存清单与默认发送顺序（ElKerninoStuff → OnionHEN → AIO-Activator → web-file-mgr → Payload Manager → ShadowMount+ → nanoDNS → ftpsrv → PS5Upload → ElNinoAutoloader）。
+    /// OnionHEN 自身不加载 kstuff：启动前会用 mprotect 探测内核是否已可写可执行，未检测到 kstuff 就等待后退出，
+    /// 因此必须先把 ElKerninoStuff(kstuff) 经 elfldr(9021) 发送到位，再发送 OnionHEN。
+    /// OnionHEN 还要求 127.0.0.1:9021 已有 elfldr（elnino 自带），随后它会把私有 elfldr 推送到 9020。
     /// sha256 为发布资产哈希，下载与缓存校验都以此为准。
     static let defaults: [PayloadEntry] = [
         PayloadEntry(
-            id: "nexHEN",
-            filename: "nexHEN-PS5.elf",
-            version: "v1.50",
-            url: "https://github.com/ItsJokerZz/nexHEN/releases/download/v1.50/nexHEN-PS5.elf",
-            note: "HEN（Service / elfldr / FTP；优先加载 /data/nexHEN/assets/services/kstuff.elf）",
-            repo: "ItsJokerZz/nexHEN",
-            assetName: "nexHEN-PS5.elf",
-            sha256: "90696a2dbda2ba57f0bdc970d88da053cec2b0da5e3f30972ebf9c6ad87caf04"
+            id: "ElKerninoStuff",
+            filename: "ElKerninoStuff-v0.1.6-kstuff.elf",
+            version: "v0.1.6",
+            url: "https://github.com/Fenix46/kstuff-ng-14.xx/releases/download/v0.1.6/kstuff.elf",
+            note: "14.xx kstuff（必须先于 OnionHEN 经 9021 elfldr 发送，OnionHEN 靠 mprotect 探测它是否就绪）",
+            repo: "Fenix46/kstuff-ng-14.xx",
+            assetName: "kstuff.elf",
+            sha256: "d9fed3a5a854c1b8a4dc24e5ad69e7fe4b33e60bda374d710b49d60f53dc74b9"
+        ),
+        PayloadEntry(
+            id: "OnionHEN",
+            filename: "OnionHEN-v1.1.0.elf",
+            version: "v1.1.0",
+            url: "https://github.com/aydencharles/onionHEN/releases/download/v1.1.0/OnionHEN.elf",
+            note: "HEN（需先加载 kstuff；经 9021 elfldr 启动，自带私有 elfldr 9020、工具箱注入）",
+            repo: "aydencharles/onionHEN",
+            assetName: "OnionHEN.elf",
+            sha256: "a88f144b6b4b9c034ed54589be2193dcfa05c913f7391f5071ed78d5b5c36b67"
+        ),
+        PayloadEntry(
+            id: "AIO-Activator",
+            filename: "AIO-Activator.elf",
+            version: "v2.2.0-14.xx",
+            url: "https://github.com/KacperFR/Kacpers-PS5-Account-Activator/releases/download/v2.2.0-14.xx/AIO-Activator.elf",
+            note: "离线账号激活 + NP 假登录（14.00–14.42 实测，针对当前前台用户；写 auth/account/config.dat 与注册表，重启生效）",
+            repo: "KacperFR/Kacpers-PS5-Account-Activator",
+            assetName: "AIO-Activator.elf",
+            sha256: "5f325eab0167757ed85f38837d016158fd94c754f7879e47d01bc9f61abc20c0"
         ),
         PayloadEntry(
             id: "web-file-mgr",
@@ -46,16 +69,6 @@ enum PayloadCatalog {
             repo: "owendswang/ps5-web-file-manager",
             assetName: "web-file-mgr-v1.18.elf",
             sha256: "256cea35bffa7e3135561af3dab61e6aa258e91ecd6b6b41348e9a5f382cd9f8"
-        ),
-        PayloadEntry(
-            id: "ElKerninoStuff",
-            filename: "ElKerninoStuff-v0.1.6-kstuff.elf",
-            version: "v0.1.6",
-            url: "https://github.com/Fenix46/kstuff-ng-14.xx/releases/download/v0.1.6/kstuff.elf",
-            note: "14.xx kstuff（经 FTP 上传到 /data/nexHEN/assets/services/kstuff.elf，nexHEN 优先加载）",
-            repo: "Fenix46/kstuff-ng-14.xx",
-            assetName: "kstuff.elf",
-            sha256: "d9fed3a5a854c1b8a4dc24e5ad69e7fe4b33e60bda374d710b49d60f53dc74b9"
         ),
         PayloadEntry(
             id: "Payload Manager",
@@ -96,6 +109,26 @@ enum PayloadCatalog {
             repo: "ps5-payload-dev/ftpsrv",
             assetName: "ftpsrv-ps5.elf",
             sha256: "93a20d6279e41af4a3d7c5d19edfa7954711a30e6dee921f7a33f3e447ef2ab9"
+        ),
+        PayloadEntry(
+            id: "PS5Upload",
+            filename: "ps5upload-14.0.21.elf",
+            version: "v14.0.21",
+            url: "https://github.com/phantomptr/ps5upload/releases/download/v14.0.21/ps5upload-14.0.21.elf",
+            note: "PS5Upload helper（9120 AVA1 传输/管理，9180 PS5 端网页 Minion；配电脑/手机端或自托管引擎）",
+            repo: "phantomptr/ps5upload",
+            assetName: "ps5upload-14.0.21.elf",
+            sha256: "390b682c869a2cb849260e53b3c6bfdb977c2f93f4eb5e91f9ef0eb4f804b9f4"
+        ),
+        PayloadEntry(
+            id: "ElNinoAutoloader",
+            filename: "eymenhuda-elninoautoloader-v1.0.8.elf",
+            version: "v1.0.8",
+            url: "https://github.com/eymenhuda/elnino-autoloader/releases/download/elnino-v1.0.8/eymenhuda-elninoautoloader.elf",
+            note: "ElNino 离线 WebKit autoloader（14.00–14.42；装到 PS5 后从主屏 App 注入，无需 DNS/HTTPS）",
+            repo: "eymenhuda/elnino-autoloader",
+            assetName: "eymenhuda-elninoautoloader.elf",
+            sha256: "040af33f27016ddb3806b93dc70aaa7d64ff3d4b1d8e77122a06902c3e5ff157"
         )
     ]
 
@@ -148,6 +181,36 @@ enum PayloadCatalog {
         return result + byName.values.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
+    /// 勾选状态文件，位于 elnino 根目录的上一级（与 payload-order.json 同目录）。
+    /// 记录的是「未勾选」的文件名，因此新导入 / 更新出来的 payload 默认处于勾选状态。
+    static func selectionURL(root: URL) -> URL {
+        root.deletingLastPathComponent().appendingPathComponent("payload-selection.json")
+    }
+
+    private struct SelectionFile: Codable {
+        var excluded: [String]
+    }
+
+    static func loadExcluded(root: URL, selectionURL: URL? = nil) -> Set<String> {
+        let file = selectionURL ?? PayloadCatalog.selectionURL(root: root)
+        guard let data = try? Data(contentsOf: file),
+              let parsed = try? JSONDecoder().decode(SelectionFile.self, from: data) else { return [] }
+        return Set(parsed.excluded)
+    }
+
+    static func saveExcluded(_ excluded: Set<String>, root: URL, selectionURL: URL? = nil) {
+        let file = selectionURL ?? PayloadCatalog.selectionURL(root: root)
+        guard let data = try? JSONEncoder().encode(SelectionFile(excluded: excluded.sorted())) else { return }
+        try? data.write(to: file, options: .atomic)
+    }
+
+    /// 按软件排序返回「已勾选」的 ELF 列表（所有批量发送入口都用它）。
+    static func selectedFiles(root: URL, orderURL: URL? = nil, selectionURL: URL? = nil) -> [URL] {
+        let excluded = loadExcluded(root: root, selectionURL: selectionURL)
+        return orderedFiles(root: root, orderURL: orderURL)
+            .filter { !excluded.contains($0.lastPathComponent) }
+    }
+
     static func list(root: URL) {
         let meta = loadMeta(root: root)
         print("Payload 缓存目录: \(cacheDir(root: root).path)")
@@ -193,14 +256,15 @@ enum PayloadCatalog {
         try? data.write(to: url, options: .atomic)
     }
 
-    /// 默认清单叠加本地已更新记录（版本 / url / 哈希 / 资产名）。
+    /// 默认清单叠加本地已更新记录（版本 / url / 哈希 / 资产名 / 当前文件名）。
     static func resolvedEntries(root: URL) -> [PayloadEntry] {
         let meta = loadMeta(root: root)
         return defaults.map { e in
             guard let m = meta[e.filename] else { return e }
+            let currentName = (m.filename?.isEmpty == false) ? m.filename! : e.filename
             return PayloadEntry(
                 id: e.id,
-                filename: e.filename,
+                filename: currentName,
                 version: m.version.isEmpty ? e.version : m.version,
                 url: m.url.isEmpty ? e.url : m.url,
                 note: e.note,
@@ -211,12 +275,101 @@ enum PayloadCatalog {
         }
     }
 
+    // MARK: - 文件名保持最新版本号
+
+    /// 生成带最新版本号的文件名：
+    /// 1) 资产名自带版本号（如 web-file-mgr-v1.19.elf）直接用资产名；
+    /// 2) 否则替换当前文件名里的版本号片段（如 ElKerninoStuff-v0.1.6-kstuff.elf → v0.2.0）；
+    /// 3) 文件名里没有版本号时，在扩展名前插入 -<版本>。
+    static func versionedFilename(current: String, version: String, assetName: String) -> String {
+        let tag = shortVersion(version)
+        let ver = normalizeVersion(tag)
+        guard !ver.isEmpty else { return current }
+        let asset = (assetName as NSString).lastPathComponent
+        if asset.lowercased().hasSuffix(".elf"), asset.lowercased().contains(ver.lowercased()) {
+            return asset
+        }
+        guard current.lowercased().hasSuffix(".elf") else { return current }
+        let pattern = "[vV]?\\d+(?:\\.\\d+)+(?:[A-Za-z]+\\d*[A-Za-z]*)*(?:-\\d+\\.[A-Za-z]+)?"
+        if let regex = try? NSRegularExpression(pattern: pattern),
+           let match = regex.firstMatch(in: current, range: NSRange(current.startIndex..., in: current)),
+           let range = Range(match.range, in: current) {
+            let token = String(current[range])
+            var newTag = tag
+            let oldHasV = token.lowercased().hasPrefix("v")
+            let newHasV = newTag.lowercased().hasPrefix("v")
+            if oldHasV && !newHasV { newTag = "v" + newTag }
+            if !oldHasV && newHasV { newTag = String(newTag.dropFirst()) }
+            return current.replacingCharacters(in: range, with: newTag)
+        }
+        let stem = String(current.dropLast(4))
+        return "\(stem)-\(tag).elf"
+    }
+
+    private static func renameInOrderAndSelection(root: URL, from old: String, to new: String) {
+        let orderFile = orderURL(root: root)
+        if let data = try? Data(contentsOf: orderFile),
+           var names = try? JSONDecoder().decode([String].self, from: data),
+           names.contains(old) {
+            names = names.map { $0 == old ? new : $0 }
+            if let out = try? JSONEncoder().encode(names) {
+                try? out.write(to: orderFile, options: .atomic)
+            }
+        }
+        let selFile = selectionURL(root: root)
+        if let data = try? Data(contentsOf: selFile),
+           let parsed = try? JSONDecoder().decode(SelectionFile.self, from: data),
+           parsed.excluded.contains(old) {
+            saveExcluded(Set(parsed.excluded.map { $0 == old ? new : $0 }), root: root)
+        }
+    }
+
+    /// 把已更新到新版本、但仍用旧文件名的缓存文件改成带最新版本号的名字，
+    /// 并同步 payload-meta.json / payload-order.json / payload-selection.json。返回变更说明。
+    @discardableResult
+    static func migrateVersionedNames(root: URL) -> [String] {
+        var meta = loadMeta(root: root)
+        guard !meta.isEmpty else { return [] }
+        let fm = FileManager.default
+        var messages: [String] = []
+        var changed = false
+        for e in defaults {
+            guard let m = meta[e.filename] else { continue }
+            let current = (m.filename?.isEmpty == false) ? m.filename! : e.filename
+            let desired = versionedFilename(current: current, version: m.version,
+                                            assetName: m.assetName.isEmpty ? e.assetName : m.assetName)
+            guard desired != current, desired.lowercased().hasSuffix(".elf"), !desired.contains("/") else { continue }
+            let src = localPath(root: root, filename: current)
+            let dst = localPath(root: root, filename: desired)
+            if !fm.fileExists(atPath: dst.path) {
+                guard fm.fileExists(atPath: src.path) else { continue }
+                do {
+                    try fm.moveItem(at: src, to: dst)
+                } catch {
+                    messages.append("⚠ 重命名 \(current) 失败: \(error.localizedDescription)")
+                    continue
+                }
+            } else if fm.fileExists(atPath: src.path) {
+                try? fm.removeItem(at: src)
+            }
+            var nm = m
+            nm.filename = desired
+            meta[e.filename] = nm
+            changed = true
+            renameInOrderAndSelection(root: root, from: current, to: desired)
+            messages.append("↺ \(e.id) 文件名已更新为最新版: \(current) → \(desired)")
+        }
+        if changed { saveMeta(root: root, meta: meta) }
+        return messages
+    }
+
     // MARK: - 下载、校验与更新
 
     @discardableResult
     static func ensure(root: URL, force: Bool = false, log: (String) -> Void = { print($0) }) -> Int {
         try? FileManager.default.createDirectory(at: cacheDir(root: root), withIntermediateDirectories: true)
         var failures = 0
+        let defaultKeyById = Dictionary(uniqueKeysWithValues: defaults.map { ($0.id, $0.filename) })
         for entry in resolvedEntries(root: root) {
             let file = localPath(root: root, filename: entry.filename)
             if !force && isValidELF(file) {
@@ -235,7 +388,8 @@ enum PayloadCatalog {
                 let bytes = try download(entry: entry)
                 try bytes.write(to: file, options: .atomic)
                 var meta = loadMeta(root: root)
-                meta[entry.filename] = PayloadMeta(version: entry.version, sha256: sha256Hex(bytes), url: entry.url, assetName: entry.assetName)
+                let metaKey = defaultKeyById[entry.id] ?? entry.filename
+                meta[metaKey] = PayloadMeta(version: entry.version, sha256: sha256Hex(bytes), url: entry.url, assetName: entry.assetName, filename: entry.filename)
                 saveMeta(root: root, meta: meta)
                 log("已缓存 \(entry.id) \(entry.version) -> \(file.lastPathComponent) (\(formatSize(bytes.count))，SHA-256 校验通过)")
             } catch {
@@ -287,12 +441,26 @@ enum PayloadCatalog {
             throw NSError(domain: "PayloadCatalog", code: -5, userInfo: [NSLocalizedDescriptionKey: "SHA-256 校验失败（期望 \(sha256.prefix(12))…，实际 \(actual.prefix(12))…）"])
         }
         try? FileManager.default.createDirectory(at: cacheDir(root: root), withIntermediateDirectories: true)
-        let file = localPath(root: root, filename: filename)
+        let resolved = resolvedEntries(root: root)
+        let metaKey = defaults.first { d in
+            d.filename == filename || resolved.first(where: { $0.id == d.id })?.filename == filename
+        }?.filename ?? filename
+        let oldName = filename
+        let shownVersion = shortVersion(version)
+        let newName = versionedFilename(current: oldName, version: version, assetName: assetName)
+        let file = localPath(root: root, filename: newName)
         try bytes.write(to: file, options: .atomic)
+        if newName != oldName {
+            try? FileManager.default.removeItem(at: localPath(root: root, filename: oldName))
+            renameInOrderAndSelection(root: root, from: oldName, to: newName)
+        }
         var meta = loadMeta(root: root)
-        meta[filename] = PayloadMeta(version: version, sha256: actual, url: url, assetName: assetName)
+        meta[metaKey] = PayloadMeta(version: shownVersion, sha256: actual, url: url, assetName: assetName, filename: newName)
         saveMeta(root: root, meta: meta)
-        log("✓ 已更新 \(filename) → \(version)（\(formatSize(bytes.count))，SHA-256 \(sha256.isEmpty ? "已计算" : "校验通过")）")
+        log("✓ 已更新 \(newName) → \(shownVersion)（\(formatSize(bytes.count))，SHA-256 \(sha256.isEmpty ? "已计算" : "校验通过")）")
+        if newName != oldName {
+            log("↺ 文件名已更新为最新版: \(oldName) → \(newName)")
+        }
     }
 
     // MARK: - 发送到 PS5 elfldr
@@ -355,11 +523,9 @@ enum PayloadCatalog {
         log("已发送 \(filename) (\(formatSize(data.count))) -> \(ps5Host):\(port)")
     }
 
-    /// 不经过 elfldr(9021)，而是通过 nexHEN 的 FTP(2121) 上传到 PS5 指定路径的 payload。
-    /// 例如 ElKerninoStuff 上传到 /data/nexHEN/assets/services/kstuff.elf，nexHEN 启动时会优先加载它。
-    static let ftpTargets: [String: String] = [
-        "ElKerninoStuff": "/data/nexHEN/assets/services/kstuff.elf"
-    ]
+    /// 可选：不经过 elfldr(9021)，而是通过 FTP(2121) 上传到 PS5 指定路径的 payload。
+    /// OnionHEN 不再需要预置 kstuff 文件，ElKerninoStuff 改为直接经 9021 先发送，因此默认为空。
+    static let ftpTargets: [String: String] = [:]
 
     /// 若该缓存文件需要 FTP 上传，返回其远端路径；否则返回 nil（走 9021 elfldr）。
     /// 兼容用户排序里写成 ID 的情况：调用方传入的是缓存文件名。
@@ -396,7 +562,7 @@ enum PayloadCatalog {
         log("已通过 FTP 上传 \(filename) (\(formatSize(size))) -> \(ps5Host):\(port)\(remotePath)")
     }
 
-    /// 按 payload 类型选择投递方式：需自定义 kstuff 的走 FTP，其余发送给 elfldr(9021)。
+    /// 按 payload 类型选择投递方式：在 ftpTargets 里的走 FTP，其余发送给 elfldr(9021)。
     static func deliver(root: URL, filename: String, ps5Host: String,
                         log: (String) -> Void = { print($0) }) throws {
         if let remote = ftpRemotePath(root: root, filename: filename) {
@@ -501,8 +667,22 @@ enum PayloadCatalog {
 
     private static func normalizeVersion(_ v: String) -> String {
         var s = v.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // 处理带仓库前缀的 tag（如 elnino-v1.0.8 → v1.0.8 → 1.0.8）
+        if let dash = s.lastIndex(of: "-"), dash > s.startIndex,
+           s[..<dash].contains(where: { $0.isLetter }),
+           s[s.index(after: dash)...].hasPrefix("v") {
+            s = String(s[s.index(after: dash)...])
+        }
         if s.hasPrefix("v") { s.removeFirst() }
         return s
+    }
+
+    /// 供文件名与界面展示的短版本号（elnino-v1.0.8 → v1.0.8）
+    static func shortVersion(_ raw: String) -> String {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let n = normalizeVersion(t)
+        if t.lowercased().hasPrefix("v") || t.lowercased().contains("-v") { return "v" + n }
+        return n
     }
 
     private static func pickAsset(_ assets: [ReleaseAsset], preferred: String) -> ReleaseAsset? {

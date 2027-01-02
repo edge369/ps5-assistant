@@ -5,7 +5,7 @@ import Darwin
 import CryptoKit
 import UniformTypeIdentifiers
 
-private let appVersion = "1.0.2"
+private let appVersion = "1.0.3"
 
 private func shQuote(_ s: String) -> String {
     "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -96,12 +96,17 @@ final class Controller: ObservableObject {
     @Published var uiLogs = ""
     @Published var fileLogs = ""
     @Published var payloads: [PayloadItem] = []
+    /// 未勾选的 payload 文件名（存 payload-selection.json；新导入的默认勾选）
+    @Published var unselected: Set<String> = []
     @Published var ps5IP = "192.168.1.8" {
         didSet { savePS5IP() }
     }
     @Published var showRawLog = false
     @Published var followTail = true
     @Published var ruleText = "规则加载中…"
+    /// 仅发送 Payload 模式：不启动本地 DNS/HTTPS 服务（不发 Touch ID、不检查防火墙），
+    /// 只通过 elfldr 9021 向 PS5 发送 payload。适合 PS5 已用离线 autoloader 完成注入时。
+    @Published var sendOnly = UserDefaults.standard.bool(forKey: "sendOnlyMode")
 
     let hostIP = detectLANIP()
     let supportDir = FileManager.default.homeDirectoryForCurrentUser
@@ -145,7 +150,9 @@ final class Controller: ObservableObject {
         }
         cleanupOrphanedAuth()
         loadPS5IP()
-        appendLog("PS5助手 \(appVersion) 启动  |  Mac IP \(hostIP)  |  等待手柄 R2 触发发送")
+        appendLog(sendOnly
+            ? "PS5助手 \(appVersion) 启动  |  仅发送 Payload 模式（不启动本地服务）|  目标 \(ps5IP):9021"
+            : "PS5助手 \(appVersion) 启动  |  Mac IP \(hostIP)  |  等待手柄 R2 触发发送")
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.poll()
@@ -158,6 +165,11 @@ final class Controller: ObservableObject {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self = self else { return }
+            if self.sendOnly {
+                self.statusText = "仅发送模式（本地服务未启动）"
+                self.appendLog("仅发送 Payload 模式：跳过本地服务启动，直接使用「发送 / 发送勾选的 Payload」")
+                return
+            }
             DispatchQueue.global(qos: .userInitiated).async {
                 let alive = ControlServer.send(port: self.controlPort, token: self.controlToken, command: "STATUS", timeout: 0.3)?.hasPrefix("OK") == true
                 let stampOK = self.envStampMatches()
@@ -283,14 +295,20 @@ final class Controller: ObservableObject {
 
     func refresh() {
         let fm = FileManager.default
+        for line in PayloadCatalog.migrateVersionedNames(root: rootDir) {
+            appendLog(line)
+        }
         let map: [String: String] = [
-            "nexhen": "nexHEN",
+            "onionhen": "OnionHEN",
+            "aio-activator": "AIO-Activator",
             "elkerninostuff": "ElKerninoStuff",
             "pldmgr": "Payload Manager",
             "shadowmountplus": "ShadowMount+",
             "nanodns": "nanoDNS",
             "web-file-mgr": "web-file-mgr",
-            "ftpsrv": "ftpsrv"
+            "ftpsrv": "ftpsrv",
+            "ps5upload": "PS5Upload",
+            "autoloader": "ElNinoAutoloader"
         ]
         var byName: [String: PayloadItem] = [:]
         let versionByName = Dictionary(uniqueKeysWithValues: PayloadCatalog.resolvedEntries(root: rootDir).map { ($0.filename, $0.version) })
@@ -315,6 +333,7 @@ final class Controller: ObservableObject {
         }
         ordered += byName.values.sorted { $0.fileName.localizedCompare($1.fileName) == .orderedAscending }
         payloads = ordered
+        unselected = PayloadCatalog.loadExcluded(root: rootDir)
         saveOrder()
 
         if let data = try? Data(contentsOf: rulesURL),
@@ -364,7 +383,89 @@ final class Controller: ObservableObject {
         }
     }
 
+    private func chooseExportDirectory(title: String, completion: @escaping (URL) -> Void) {
+        let panel = NSOpenPanel()
+        panel.title = title
+        panel.prompt = "导出到这里"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.begin { response in
+            guard response == .OK, let dir = panel.url else { return }
+            completion(dir)
+        }
+    }
+
+    private func copyELF(_ item: PayloadItem, into folder: URL) -> Bool {
+        let fm = FileManager.default
+        let src = cacheDir.appendingPathComponent(item.fileName)
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let data = try Data(contentsOf: src, options: .mappedIfSafe)
+            guard data.count > 4, data[0] == 0x7f, data[1] == 0x45, data[2] == 0x4c, data[3] == 0x46 else {
+                appendLog("✗ 导出失败：\(item.fileName) 不是合法 ELF")
+                return false
+            }
+            let dst = folder.appendingPathComponent(item.fileName)
+            try data.write(to: dst, options: .atomic)
+            appendLog("✓ 已导出 \(item.id) → \(dst.path) (\(item.sizeText))")
+            return true
+        } catch {
+            appendLog("✗ 导出失败 \(item.id): \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// 单个导出：直接把 ELF 写入用户所选目录，不新建子文件夹
+    func export(_ item: PayloadItem) {
+        chooseExportDirectory(title: "选择导出位置（直接导出 \(item.fileName)）") { [weak self] dir in
+            guard let self = self else { return }
+            _ = self.copyELF(item, into: dir)
+        }
+    }
+
+    /// 导出已勾选：把勾选的 payload 平铺导出到用户所选目录，不新建子文件夹
+    func exportSelected() {
+        let chosen = payloads.filter { isSelected($0) }
+        guard !chosen.isEmpty else {
+            appendLog("⚠ 没有已勾选的 payload 可导出")
+            return
+        }
+        chooseExportDirectory(title: "选择导出位置（将直接导出已勾选的 \(chosen.count) 个 ELF）") { [weak self] dir in
+            guard let self = self else { return }
+            var ok = 0
+            for item in chosen {
+                if self.copyELF(item, into: dir) { ok += 1 }
+            }
+            self.appendLog("✓ 导出已勾选完成：\(ok)/\(chosen.count) 个 → \(dir.path)")
+        }
+    }
+
+    /// 一键导出：全部 payload 直接平铺导出到用户所选目录，不新建子文件夹
+    func exportAll() {
+        let chosen = payloads
+        guard !chosen.isEmpty else {
+            appendLog("⚠ 缓存中没有可导出的 ELF")
+            return
+        }
+        chooseExportDirectory(title: "选择导出位置（将直接导出全部 \(chosen.count) 个 ELF）") { [weak self] dir in
+            guard let self = self else { return }
+            var ok = 0
+            for item in chosen {
+                if self.copyELF(item, into: dir) { ok += 1 }
+            }
+            self.appendLog("✓ 一键导出完成：\(ok)/\(chosen.count) 个 → \(dir.path)")
+        }
+    }
+
     private func checkRunning() {
+        if sendOnly {
+            running = false
+            if !busy { statusText = "仅发送模式（本地服务未启动）" }
+            return
+        }
         let reply = ControlServer.send(port: controlPort, token: controlToken, command: "STATUS", timeout: 0.3)
         let alive = reply?.hasPrefix("OK") == true
         running = alive
@@ -775,6 +876,25 @@ final class Controller: ObservableObject {
         }
     }
 
+    /// 切换「仅发送 Payload」/「完整服务」模式
+    func setSendOnly(_ on: Bool) {
+        guard on != sendOnly else { return }
+        sendOnly = on
+        UserDefaults.standard.set(on, forKey: "sendOnlyMode")
+        if on {
+            if running {
+                _ = ControlServer.send(port: controlPort, token: controlToken, command: "QUIT", timeout: 0.8)
+            }
+            busy = false
+            statusText = "仅发送模式（本地服务未启动）"
+            appendLog("已切换为「仅发送 Payload」模式：不启动 DNS/HTTPS 服务，只向 \(ps5IP):9021 发送 payload")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.refresh() }
+        } else {
+            appendLog("已切换为「完整服务」模式，启动本地服务…")
+            startServer()
+        }
+    }
+
     func probeAndSyncRules() {
         appendLog("▶ 探测 151.80.59.238 并自动同步规则 …")
         runHelper(["probe", "--apply", "--rules", rulesURL.path]) { [weak self] out in
@@ -872,10 +992,11 @@ final class Controller: ObservableObject {
         }
     }
 
-    private func performUpdates(_ items: [UpdateItem], index: Int = 0) {
+    private func performUpdates(_ items: [UpdateItem], index: Int = 0, updatedIDs: [String] = []) {
         guard index < items.count else {
             appendLog("✓ payload 更新完成")
             refresh()
+            if !updatedIDs.isEmpty { promptExportUpdated(updatedIDs) }
             return
         }
         let it = items[index]
@@ -887,8 +1008,53 @@ final class Controller: ObservableObject {
             guard let self = self else { return }
             self.appendLog(out.isEmpty ? "更新 \(it.id) 完成" : out)
             self.refresh()
-            self.performUpdates(items, index: index + 1)
+            let failed = out.contains("更新失败")
+            let ids = failed ? updatedIDs : updatedIDs + [it.id]
+            self.performUpdates(items, index: index + 1, updatedIDs: ids)
         }
+    }
+
+    /// 更新完成后询问是否把刚更新的 payload 导出到文件夹
+    private func promptExportUpdated(_ ids: [String]) {
+        let want = Set(ids)
+        let updated = payloads.filter { want.contains($0.id) }
+        guard !updated.isEmpty else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "已更新 \(updated.count) 个 payload"
+        let lines = updated.map { "• \($0.id)：\($0.version)（\($0.fileName)）" }.joined(separator: "\n")
+        alert.informativeText = lines + "\n\n是否把更新后的 payload 导出到文件夹？"
+        alert.addButton(withTitle: "导出更新后的 Payload")
+        alert.addButton(withTitle: "暂不导出")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            appendLog("已跳过导出更新后的 payload")
+            return
+        }
+        chooseExportDirectory(title: "选择导出位置（直接导出更新后的 \(updated.count) 个 ELF）") { [weak self] dir in
+            guard let self = self else { return }
+            var ok = 0
+            for item in updated {
+                if self.copyELF(item, into: dir) { ok += 1 }
+            }
+            self.appendLog("✓ 导出更新后的 payload 完成：\(ok)/\(updated.count) 个 → \(dir.path)")
+        }
+    }
+
+    func isSelected(_ item: PayloadItem) -> Bool {
+        !unselected.contains(item.fileName)
+    }
+
+    func setSelected(_ item: PayloadItem, _ on: Bool) {
+        if on { unselected.remove(item.fileName) } else { unselected.insert(item.fileName) }
+        PayloadCatalog.saveExcluded(unselected, root: rootDir)
+        appendLog(on ? "☑ 勾选 \(item.id)" : "☐ 取消勾选 \(item.id)（批量发送 / R2 将跳过）")
+    }
+
+    func setAllSelected(_ on: Bool) {
+        unselected = on ? [] : Set(payloads.map(\.fileName))
+        PayloadCatalog.saveExcluded(unselected, root: rootDir)
+        appendLog(on ? "已全选 \(payloads.count) 个 payload" : "已全部取消勾选")
     }
 
     func send(_ item: PayloadItem) {
@@ -900,8 +1066,12 @@ final class Controller: ObservableObject {
     }
 
     func sendAll() {
-        guard !payloads.isEmpty else { return }
-        appendLog("▶ 按软件顺序发送 \(payloads.count) 个 payload → \(ps5IP):9021 …")
+        let chosen = payloads.filter { isSelected($0) }
+        guard !chosen.isEmpty else {
+            appendLog("⚠ 未勾选任何 payload，先在列表里勾选")
+            return
+        }
+        appendLog("▶ 按软件顺序发送已勾选的 \(chosen.count) 个 payload（\(chosen.map(\.id).joined(separator: " → "))）→ \(ps5IP):9021 …")
         runHelper(["send-all", "--ps5", ps5IP, "--root", rootDir.path]) { [weak self] out in
             self?.appendLog(out.isEmpty ? "顺序发送完成" : out)
         }
@@ -922,7 +1092,7 @@ struct ContentView: View {
             HSplitView {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        rulesSection
+                        if !ctrl.sendOnly { rulesSection }
                         ps5Section
                         payloadSection
                     }
@@ -954,13 +1124,21 @@ struct ContentView: View {
         HStack(spacing: 10) {
             Circle().fill(ctrl.running ? Color.green : Color.gray).frame(width: 10, height: 10)
             Text(ctrl.statusText).font(.headline)
-            Text("（随 App 启停 · 打开 App 即启动 · 退出 App 即停止）").font(.caption).foregroundStyle(.secondary)
+            Text(ctrl.sendOnly ? "（仅发送 Payload · 不启动 DNS/HTTPS）" : "（随 App 启停 · 打开 App 即启动 · 退出 App 即停止）")
+                .font(.caption).foregroundStyle(.secondary)
             Spacer()
-            if ctrl.running {
-                Button("停止服务") { ctrl.stopServer() }.disabled(ctrl.busy)
-            } else {
-                Button("手动启动") { ctrl.startServer() }
-                    .buttonStyle(.borderedProminent).disabled(ctrl.busy)
+            Picker("", selection: Binding(get: { ctrl.sendOnly }, set: { ctrl.setSendOnly($0) })) {
+                Text("完整服务").tag(false)
+                Text("仅发送 Payload").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(width: 200).disabled(ctrl.busy)
+            if !ctrl.sendOnly {
+                if ctrl.running {
+                    Button("停止服务") { ctrl.stopServer() }.disabled(ctrl.busy)
+                } else {
+                    Button("手动启动") { ctrl.startServer() }
+                        .buttonStyle(.borderedProminent).disabled(ctrl.busy)
+                }
             }
         }
         .padding(12)
@@ -983,7 +1161,9 @@ struct ContentView: View {
     private var ps5Section: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("PS5 设置").font(.headline)
-            Text("主 DNS：\(ctrl.hostIP)（副 DNS 留空）→ 打开「用户指南」即自动运行 elnino")
+            Text(ctrl.sendOnly
+                 ? "直接向 PS5 的 elfldr (9021) 发送 payload，不启动本机 DNS/HTTPS 服务（需 PS5 已完成注入、elfldr 在线）"
+                 : "主 DNS：\(ctrl.hostIP)（副 DNS 留空）→ 打开「用户指南」即自动运行 elnino")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -1002,11 +1182,31 @@ struct ContentView: View {
                 Spacer()
                 Button("校验 / 更新") { ctrl.fetchPayloads() }.font(.caption)
                 Button("导入 ELF") { ctrl.importPayloads() }.font(.caption)
+                Button("一键导出") { ctrl.exportAll() }.font(.caption)
             }
-            Text("注入流程跑完后按手柄 R2，将按下方列表顺序自动发送")
+            Text(ctrl.sendOnly
+                 ? "仅发送模式：勾选后点「发送勾选的 Payload」直接推送到 PS5:9021（无需本地服务）"
+                 : "注入流程跑完后按手柄 R2，只按下方顺序发送已勾选的 payload")
                 .font(.caption2).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !ctrl.payloads.isEmpty {
+                HStack(spacing: 8) {
+                    Text("已勾选 \(ctrl.payloads.filter { ctrl.isSelected($0) }.count)/\(ctrl.payloads.count)")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("全选") { ctrl.setAllSelected(true) }.font(.caption).disabled(ctrl.busy)
+                    Button("全不选") { ctrl.setAllSelected(false) }.font(.caption).disabled(ctrl.busy)
+                }
+            }
             ForEach(Array(ctrl.payloads.enumerated()), id: \.element.id) { index, item in
-                HStack {
+                HStack(spacing: 8) {
+                    Toggle("", isOn: Binding(
+                        get: { ctrl.isSelected(item) },
+                        set: { ctrl.setSelected(item, $0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                    .disabled(ctrl.busy)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("\(index + 1). \(item.id) · \(item.version)").font(.subheadline).bold()
                         Text("\(item.fileName) · \(item.sizeText)")
@@ -1019,6 +1219,8 @@ struct ContentView: View {
                     Button("↓") { ctrl.movePayload(item, up: false) }
                         .font(.caption).disabled(index == ctrl.payloads.count - 1)
                         .frame(width: 24)
+                    Button("导出") { ctrl.export(item) }
+                        .font(.caption)
                     Button("发送") { ctrl.send(item) }
                         .font(.caption).disabled(ctrl.busy)
                 }
@@ -1028,10 +1230,14 @@ struct ContentView: View {
             if ctrl.payloads.isEmpty {
                 Text("缓存为空，点「校验 / 更新」或「导入 ELF」").font(.caption).foregroundStyle(.secondary)
             } else {
-                HStack {
+                HStack(spacing: 8) {
                     Spacer()
-                    Button("按当前顺序全部发送") { ctrl.sendAll() }
-                        .font(.caption).disabled(ctrl.busy)
+                    Button("导出已勾选") { ctrl.exportSelected() }
+                        .font(.caption)
+                        .disabled(!ctrl.payloads.contains { ctrl.isSelected($0) })
+                    Button("发送勾选的 Payload") { ctrl.sendAll() }
+                        .font(.caption)
+                        .disabled(ctrl.busy || !ctrl.payloads.contains { ctrl.isSelected($0) })
                 }
             }
         }

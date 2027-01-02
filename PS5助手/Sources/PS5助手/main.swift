@@ -34,7 +34,7 @@ func usage() {
           探测该 DNS 对索尼各服务的解析；加 --apply 自动归纳并更新本地规则
 
       elnino-dns payloads [--root <path>]
-          查看本地 payload 缓存清单（nexHEN / web-file-mgr / ElKerninoStuff / Payload Manager / ShadowMount+ / nanoDNS / ftpsrv）
+          查看本地 payload 缓存清单（ElKerninoStuff / OnionHEN / AIO-Activator / web-file-mgr / Payload Manager / ShadowMount+ / nanoDNS / ftpsrv / PS5Upload / ElNinoAutoloader）
 
       elnino-dns fetch [--root <path>] [--force]
           下载默认 payload 到 <root>/payloads-cache/（SHA-256 校验，命中缓存也会校验）
@@ -49,7 +49,7 @@ func usage() {
           向 PS5 elfldr (9021) 发送缓存中的 ELF（id 或导入的 .elf 文件名）
 
       elnino-dns send-all [--ps5 <ip>] [--root <path>]
-          按软件排序一次性发送全部缓存 ELF
+          按软件排序一次性发送已勾选的缓存 ELF（在 PS5助手 App 列表里勾选，默认全选）
 
       elnino-dns serve [选项]
           启动 DNS 拦截与 HTTPS 静态服务，PS5 设置 DNS 为 Mac IP 后
@@ -110,6 +110,13 @@ while scan < args.count {
 }
 let resolvedRoot = URL(fileURLWithPath: globalRoot ?? defaultRoot).standardizedFileURL
 
+/// 已更新到新版本但文件名还是旧版本号的缓存，自动改成带最新版本号的名字
+func migratePayloadNames() {
+    for line in PayloadCatalog.migrateVersionedNames(root: resolvedRoot) {
+        print(line)
+    }
+}
+
 switch command {
 case "-h", "--help", "help":
     usage()
@@ -140,10 +147,12 @@ case "probe":
     }
 
 case "payloads":
+    migratePayloadNames()
     PayloadCatalog.list(root: resolvedRoot)
     exit(0)
 
 case "fetch":
+    migratePayloadNames()
     var force = false
     var i = 0
     while i < args.count {
@@ -155,6 +164,7 @@ case "fetch":
     exit(failures == 0 ? 0 : 1)
 
 case "check-updates":
+    migratePayloadNames()
     PayloadCatalog.checkUpdates(root: resolvedRoot)
     exit(0)
 
@@ -177,6 +187,7 @@ case "update":
         }
         i += 1
     }
+    migratePayloadNames()
     do {
         try PayloadCatalog.applyUpdate(root: resolvedRoot, filename: filename, url: url, version: version, assetName: asset, sha256: sha)
     } catch {
@@ -210,9 +221,10 @@ case "send-all":
         else if args[i] == "-h" || args[i] == "--help" { usage(); exit(0) }
         i += 1
     }
-    let files = PayloadCatalog.orderedFiles(root: resolvedRoot)
+    migratePayloadNames()
+    let files = PayloadCatalog.selectedFiles(root: resolvedRoot)
     if files.isEmpty {
-        fputs("没有可发送的 ELF\n", stderr)
+        fputs("没有已勾选的 payload（请在 PS5助手 App 的 Payload 列表里勾选后重试）\n", stderr)
         exit(1)
     }
     for (index, file) in files.enumerated() {
@@ -330,21 +342,21 @@ if enableHTTPS {
 
 var control: ControlServer?
 var shuttingDown = false
-func shutdown() {
+func shutdown(code: Int32 = 0) {
     guard !shuttingDown else { return }
     shuttingDown = true
-    dns.log("收到退出指令，停止服务")
+    dns.log(code == 0 ? "收到退出指令，停止服务" : "启动失败，停止服务")
     control?.stop()
     dns.stop()
     https?.stop()
-    exit(0)
+    exit(code)
 }
 
 if controlPort > 0 && !controlToken.isEmpty {
     let ctl = ControlServer(
         port: controlPort,
         token: controlToken,
-        onQuit: shutdown,
+        onQuit: { shutdown() },
         onReload: reloadRules
     )
     do {
@@ -375,8 +387,8 @@ print("""
 ──────────────────────────────────────────────────────────────
   PS5 设置 → 网络 → 编辑连接 → 主 DNS: \(hostIP)（副 DNS 留空）
   然后打开「用户指南」即自动运行 elnino，无需手动输入网址
-  链跑完后按手柄 R2，将按软件排序发送 payload（目标 \(R2Trigger.currentPS5IP(root: rootURL)):9021）
-  Payload: https://\(hostIP)/payloads/（nexHEN / web-file-mgr / ElKerninoStuff / Payload Manager / ShadowMount+ / nanoDNS / ftpsrv / 已导入 ELF）
+  链跑完后按手柄 R2，将按软件排序发送已勾选的 payload（目标 \(R2Trigger.currentPS5IP(root: rootURL)):9021）
+  Payload: https://\(hostIP)/payloads/（ElKerninoStuff / OnionHEN / web-file-mgr / Payload Manager / ShadowMount+ / nanoDNS / ftpsrv / PS5Upload / ElNinoAutoloader / 已导入 ELF）
 \(ruleSet.summary())
 ──────────────────────────────────────────────────────────────
 """)
@@ -414,5 +426,5 @@ do {
     try dns.start()
 } catch {
     fputs("DNS 启动失败: \(error.localizedDescription)\n", stderr)
-    shutdown()
+    shutdown(code: 1)
 }

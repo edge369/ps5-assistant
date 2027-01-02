@@ -38,10 +38,10 @@ enum R2Trigger {
                 lock.lock(); firing = false; lock.unlock()
             }
             let host = currentPS5IP(root: root)
-            let files = PayloadCatalog.orderedFiles(root: root, orderURL: orderURL)
-            log("🎮 收到手柄 R2 触发 → 按软件顺序发送 \(files.count) 个 payload 到 \(host)")
+            let files = PayloadCatalog.selectedFiles(root: root, orderURL: orderURL)
+            log("🎮 收到手柄 R2 触发 → 按软件顺序发送已勾选的 \(files.count) 个 payload 到 \(host)")
             guard !files.isEmpty else {
-                log("⚠ 没有可发送的 ELF，先校验更新或导入")
+                log("⚠ 没有已勾选的 payload，请在 PS5助手 App 的 Payload 列表里勾选")
                 return
             }
             for (index, file) in files.enumerated() {
